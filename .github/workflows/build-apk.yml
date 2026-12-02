@@ -54,7 +54,7 @@ jobs:
       - name: Commit APK to branch
         run: |
           APK_OUT="app/build/outputs/apk/debug/app-debug.apk"
-          DEST="MoneyTracker-v1.1-debug.apk"
+          DEST="MoneyTracker-v1.2-debug.apk"
           cp "$APK_OUT" "$DEST"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
