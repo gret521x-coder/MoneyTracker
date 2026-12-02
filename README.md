@@ -23,12 +23,12 @@ The app now checks GitHub Releases for this repository on launch and from the up
 3. If a newer release exists and contains an `.apk` asset, the app shows an update dialog with the release notes.
 4. Tapping **Download** saves the APK to the app cache, then **Install** opens Android's installer through `FileProvider`.
 
-To publish an update:
+To publish an update (fully automatic):
 
-1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. Build a release APK in Android Studio.
-3. Create a GitHub Release with a tag such as `v1.2`.
-4. Upload the APK as a release asset.
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts` and merge to `main`.
+2. Tag it: `git tag v1.3 main && git push origin v1.3` (or just ask your agent to do it).
+3. The **Release APK** workflow builds the signed release APK and attaches it to the GitHub Release.
+4. Phones on older versions pop up **Update available** on next launch (or via the update button).
 
 Android may ask the user to allow installs from this app the first time an update is installed.
 
