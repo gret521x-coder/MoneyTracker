@@ -44,7 +44,9 @@ fun AuthGate(
     }
     val user by session.user.collectAsState()
     val familyId by session.familyId.collectAsState()
+    val skipped by session.offlineSkipped.collectAsState()
     when {
+        skipped -> content()
         user == null -> SignInScreen(session)
         familyId == null -> FamilySetupScreen(session)
         else -> content()
@@ -56,6 +58,8 @@ private fun SignInScreen(session: SessionViewModel) {
     val context = LocalContext.current
     val busy by session.busy.collectAsState()
     val error by session.error.collectAsState()
+    // Null when the Google provider isn't enabled in the Firebase console yet.
+    val signInClient = remember { googleSignInClient(context) }
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -106,13 +110,27 @@ private fun SignInScreen(session: SessionViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(20.dp))
-                if (busy) {
+                if (signInClient == null) {
+                    Text(
+                        "Google login isn't enabled in Firebase yet. " +
+                            "Enable Authentication → Google, then reinstall the next build.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { session.skipOffline() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Continue offline for now")
+                    }
+                } else if (busy) {
                     CircularProgressIndicator()
                 } else {
                     Button(
                         onClick = {
                             session.clearError()
-                            launcher.launch(googleSignInClient(context).signInIntent)
+                            launcher.launch(signInClient.signInIntent)
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {

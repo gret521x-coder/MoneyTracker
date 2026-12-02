@@ -1,26 +1,21 @@
 {
   "project_info": {
-    "project_number": "000000000000",
-    "project_id": "moneytracker-dummy",
-    "storage_bucket": "moneytracker-dummy.appspot.com"
+    "project_number": "934040475800",
+    "project_id": "moneytracker-ee1e4",
+    "storage_bucket": "moneytracker-ee1e4.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+        "mobilesdk_app_id": "1:934040475800:android:1876ab60141c8097e098ed",
         "android_client_info": {
           "package_name": "com.example.moneytracker"
         }
       },
-      "oauth_client": [
-        {
-          "client_id": "000000000000-dummy.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
+      "oauth_client": [],
       "api_key": [
         {
-          "current_key": "DUMMY_API_KEY_REPLACE_ME"
+          "current_key": "AIzaSyDpYNV0JAZIt-2zEBIaMZfb00KadEbZkCU"
         }
       ],
       "services": {

@@ -63,15 +63,18 @@ works, just no sync). To turn sync on:
 1. Open [console.firebase.google.com](https://console.firebase.google.com),
    click **Add project**, name it `MoneyTracker`, continue (Analytics off is
    fine), wait for it to finish.
-2. On the project home click the **Android icon** (Add an Android app):
+2. In the Firebase console left menu: **Build → Authentication → Get started**,
+   enable the **Google** provider, save. (Do this BEFORE downloading the
+   config file, otherwise Google login won't be included.)
+3. On the project home click the **Android icon** (Add an Android app):
    - Package name: `com.example.moneytracker`
    - Nickname: `MoneyTracker`
    - SHA-1: `18:35:E2:8C:9F:6A:14:4C:05:88:19:B7:B7:66:87:0C:7B:E0:34:E6`
    - Click **Register app**, then **Download google-services.json**.
-3. Replace `app/google-services.json` in this repo with the downloaded file,
+   - If you already downloaded it before enabling Google, re-download it:
+     project **Settings (gear) → Your apps → google-services.json**.
+4. Replace `app/google-services.json` in this repo with the downloaded file,
    then rebuild (push, or run the **Build APK** workflow).
-4. In the Firebase console left menu: **Build → Authentication → Get started**,
-   enable the **Google** provider, save.
 5. Left menu: **Build → Firestore Database → Create database** → pick the
    closest location (`asia-southeast1` for PH) → **Start in production mode**.
 6. In Firestore, open the **Rules** tab, paste the contents of

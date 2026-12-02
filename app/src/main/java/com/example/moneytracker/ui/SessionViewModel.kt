@@ -31,6 +31,11 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    // Lets the user keep using the app offline while Firebase setup
+    // (Google provider) is still unfinished.
+    private val _offlineSkipped = MutableStateFlow(false)
+    val offlineSkipped: StateFlow<Boolean> = _offlineSkipped.asStateFlow()
+
     init {
         FamilySync.init(application)
         if (configured) {
@@ -85,12 +90,17 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     fun signOut() {
         FamilySync.stop()
         _user.value = null
+        _offlineSkipped.value = false
         runCatching { Firebase.auth.signOut() }
-        runCatching { googleSignInClient(getApplication()).signOut() }
+        runCatching { googleSignInClient(getApplication())?.signOut() }
     }
 
     fun leaveFamily() {
         FamilySync.leaveFamily()
+    }
+
+    fun skipOffline() {
+        _offlineSkipped.value = true
     }
 
     fun showError(message: String) {
