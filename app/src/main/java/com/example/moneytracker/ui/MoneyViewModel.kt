@@ -3,8 +3,7 @@ package com.example.moneytracker.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.moneytracker.data.MoneyDatabase
-import com.example.moneytracker.data.MoneyRepository
+import com.example.moneytracker.data.FamilyRepository
 import com.example.moneytracker.data.TransactionEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,7 +27,7 @@ const val TYPE_INCOME = "INCOME"
 const val TYPE_EXPENSE = "EXPENSE"
 
 class MoneyViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = MoneyRepository(MoneyDatabase.get(application).moneyDao())
+    private val repository = FamilyRepository(application)
     private val selectedMonth = MutableStateFlow(YearMonth.now())
 
     val state: StateFlow<MoneyUiState> = combine(
@@ -83,7 +82,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun delete(transaction: TransactionEntity) {
         viewModelScope.launch {
-            repository.delete(transaction.id)
+            repository.delete(transaction)
         }
     }
 
@@ -97,4 +96,8 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     fun shiftMonth(deltaMonths: Long) {
         selectedMonth.value = selectedMonth.value.plusMonths(deltaMonths)
     }
+
+    suspend fun exportJson(): String = repository.exportAll()
+
+    suspend fun importJson(json: String): Int = repository.importAll(json)
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -99,12 +100,16 @@ private val chartColors: List<Color> = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoneyTrackerApp(viewModel: MoneyViewModel = viewModel()) {
+fun MoneyTrackerApp(
+    viewModel: MoneyViewModel = viewModel(),
+    session: SessionViewModel = viewModel()
+) {
     val state by viewModel.state.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
     var showTransactionDialog by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
+    var showAccountDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -187,26 +192,41 @@ fun MoneyTrackerApp(viewModel: MoneyViewModel = viewModel()) {
             )
         }
     ) { padding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (selectedTab == 0) {
-                Dashboard(
-                    state = state,
-                    onShiftMonth = viewModel::shiftMonth,
-                    onSetBudget = { showBudgetDialog = true }
-                )
-            } else {
-                History(
-                    state = state,
-                    onEdit = {
-                        editingTransaction = it
-                        showTransactionDialog = true
-                    },
-                    onDelete = viewModel::delete
-                )
+            if (!session.configured) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        "Offline mode — family sync is not set up yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                if (selectedTab == 0) {
+                    Dashboard(
+                        state = state,
+                        onShiftMonth = viewModel::shiftMonth,
+                        onSetBudget = { showBudgetDialog = true }
+                    )
+                } else {
+                    History(
+                        state = state,
+                        onEdit = {
+                            editingTransaction = it
+                            showTransactionDialog = true
+                        },
+                        onDelete = viewModel::delete
+                    )
+                }
             }
         }
     }
@@ -651,6 +671,13 @@ private fun TransactionRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(transaction.category, fontWeight = FontWeight.SemiBold)
+                if (transaction.owner.isNotBlank()) {
+                    Text(
+                        "Added by ${transaction.owner}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 if (transaction.note.isNotBlank()) {
                     Text(
                         transaction.note,

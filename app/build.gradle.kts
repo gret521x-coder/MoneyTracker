@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -13,12 +14,30 @@ android {
         applicationId = "com.example.moneytracker"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    signingConfigs {
+        // Permanent family key: every build (debug + release) uses it so
+        // updates always install cleanly and Google Sign-In keeps working.
+        // This is a personal family-app key committed for simplicity —
+        // do NOT reuse it for Play Store apps.
+        create("family") {
+            storeFile = file("moneytracker.p12")
+            storePassword = "moneytracker"
+            keyAlias = "moneytracker"
+            keyPassword = "moneytracker"
+            storeType = "PKCS12"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("family")
+        }
         release {
+            signingConfig = signingConfigs.getByName("family")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -67,4 +86,11 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
+
+    // Family sync (Firebase Auth + Firestore) and Google Sign-In.
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth-ktx")
+    implementation("com.google.firebase:firebase-firestore-ktx")
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
 }

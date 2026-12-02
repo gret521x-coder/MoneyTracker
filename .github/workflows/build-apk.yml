@@ -62,6 +62,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No APK changes to commit"
           else
-            git commit -m "Add built debug APK v1.1 [skip ci]"
+            git commit -m "Add built debug APK v1.2 [skip ci]"
             git push origin "HEAD:${{ github.ref_name }}"
           fi

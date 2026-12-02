@@ -49,9 +49,59 @@ GitHub Actions installs JDK 17, Android SDK 35, and Gradle 8.9 for you, so you d
 
 Open this folder in Android Studio and run the `app` configuration. Android Studio will create the Gradle wrapper on first sync if needed. The generated debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
+## Family sync (v1.2+)
+
+v1.2 adds family mode: both phones sign in with Google, join one family code
+(`XXXX-XXXX`), and share a single wallet with real-time sync. It works offline
+too — changes sync when you're back online. Last-write-wins by timestamp.
+
+Until Firebase is configured, the app runs in **offline mode** (everything
+works, just no sync). To turn sync on:
+
+### One-time Firebase setup (~5 minutes)
+
+1. Open [console.firebase.google.com](https://console.firebase.google.com),
+   click **Add project**, name it `MoneyTracker`, continue (Analytics off is
+   fine), wait for it to finish.
+2. On the project home click the **Android icon** (Add an Android app):
+   - Package name: `com.example.moneytracker`
+   - Nickname: `MoneyTracker`
+   - SHA-1: `18:35:E2:8C:9F:6A:14:4C:05:88:19:B7:B7:66:87:0C:7B:E0:34:E6`
+   - Click **Register app**, then **Download google-services.json**.
+3. Replace `app/google-services.json` in this repo with the downloaded file,
+   then rebuild (push, or run the **Build APK** workflow).
+4. In the Firebase console left menu: **Build → Authentication → Get started**,
+   enable the **Google** provider, save.
+5. Left menu: **Build → Firestore Database → Create database** → pick the
+   closest location (`asia-southeast1` for PH) → **Start in production mode**.
+6. In Firestore, open the **Rules** tab, paste the contents of
+   `firestore.rules` from this repo, click **Publish**.
+
+Then install the rebuilt APK on both phones: sign in with Google, tap
+**Create family** on one phone, and **Join family** with the code on the
+other. The phone that creates the family uploads its current data as the
+shared starting wallet.
+
+### Signing key
+
+All builds use the permanent family key in `app/moneytracker.p12`, so updates
+always install over each other and Google Sign-In keeps working. Its SHA-1 is
+listed above (also needed in step 2).
+
+> One-time pain: v1.0/v1.1 were signed with throwaway debug keys, so v1.2
+> needs a fresh install (uninstall old, install new). Export a backup first if
+> needed — v1.2+ has Export/Import in the account dialog, and from now on the
+> key never changes again.
+
+Known MVP limits: edits/deletes of the *same* transaction on both phones
+while *both* are offline resolve by last-write-wins; a delete made offline
+may briefly reappear until you're back online — just delete again.
+
 ## Project layout
 
 - `app/src/main/java/com/example/moneytracker/data` — Room entities, DAO, database, and repository
-- `app/src/main/java/com/example/moneytracker/ui` — Compose UI and `MoneyViewModel`
+- `app/src/main/java/com/example/moneytracker/ui` — Compose UI, `MoneyViewModel`, auth/family screens
+- `app/src/main/java/com/example/moneytracker/sync` — Firebase family sync engine
 - `app/src/main/java/com/example/moneytracker/update` — GitHub release update checker/downloader
+- `firestore.rules` — Firestore security rules to paste in the Firebase console
 - `MoneyTracker-debug.apk` — original uploaded APK kept for reference and data-compatibility checks

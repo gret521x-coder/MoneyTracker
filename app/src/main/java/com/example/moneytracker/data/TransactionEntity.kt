@@ -10,5 +10,9 @@ data class TransactionEntity(
     val type: String,
     val category: String,
     val epochDay: Long,
-    val note: String
+    val note: String,
+    // Family sync fields (added in DB v2, blank/zero = not synced yet)
+    val remoteId: String = "",
+    val updatedAt: Long = 0L,
+    val owner: String = ""
 )

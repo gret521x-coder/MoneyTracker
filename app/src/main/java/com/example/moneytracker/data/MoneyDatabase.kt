@@ -4,10 +4,22 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE transactions ADD COLUMN remoteId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE transactions ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE budgets ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE budgets ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+    }
+}
 
 @Database(
     entities = [TransactionEntity::class, BudgetEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class MoneyDatabase : RoomDatabase() {
@@ -23,7 +35,7 @@ abstract class MoneyDatabase : RoomDatabase() {
                     context.applicationContext,
                     MoneyDatabase::class.java,
                     "money_tracker.db"
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
         }
     }

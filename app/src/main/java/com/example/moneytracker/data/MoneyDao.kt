@@ -15,7 +15,7 @@ interface MoneyDao {
     fun observeBudgets(): Flow<List<BudgetEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun saveTransaction(transaction: TransactionEntity)
+    suspend fun saveTransaction(transaction: TransactionEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveBudget(budget: BudgetEntity)
@@ -25,4 +25,20 @@ interface MoneyDao {
 
     @Query("DELETE FROM budgets WHERE month = :month")
     suspend fun deleteBudget(month: String)
+
+    // ---- Family sync helpers ----
+    @Query("SELECT * FROM transactions WHERE remoteId = :remoteId LIMIT 1")
+    suspend fun getByRemoteId(remoteId: String): TransactionEntity?
+
+    @Query("SELECT * FROM transactions")
+    suspend fun getAllOnce(): List<TransactionEntity>
+
+    @Query("DELETE FROM transactions WHERE remoteId = :remoteId")
+    suspend fun deleteByRemoteId(remoteId: String)
+
+    @Query("SELECT * FROM budgets WHERE month = :month LIMIT 1")
+    suspend fun getBudget(month: String): BudgetEntity?
+
+    @Query("SELECT * FROM budgets")
+    suspend fun getAllBudgetsOnce(): List<BudgetEntity>
 }
