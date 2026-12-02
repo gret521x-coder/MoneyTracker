@@ -143,8 +143,10 @@ fun MoneyTrackerApp(
         }
     }
 
-    LaunchedEffect(Unit) {
-        checkUpdates()
+    if (BuildConfig.SELF_UPDATE_ENABLED) {
+        LaunchedEffect(Unit) {
+            checkUpdates()
+        }
     }
 
     Scaffold(
@@ -204,14 +206,16 @@ fun MoneyTrackerApp(
                     IconButton(onClick = { showAccountDialog = true }) {
                         Icon(Icons.Filled.AccountCircle, contentDescription = "Account & family")
                     }
-                    if (checkingUpdate) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        IconButton(onClick = { scope.launch { checkUpdates() } }) {
-                            Icon(Icons.Filled.SystemUpdate, contentDescription = "Check for updates")
+                    if (BuildConfig.SELF_UPDATE_ENABLED) {
+                        if (checkingUpdate) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            IconButton(onClick = { scope.launch { checkUpdates() } }) {
+                                Icon(Icons.Filled.SystemUpdate, contentDescription = "Check for updates")
+                            }
                         }
                     }
                 }
