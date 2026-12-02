@@ -34,6 +34,19 @@ Android may ask the user to allow installs from this app the first time an updat
 
 ## Build
 
+### No Android Studio? Use GitHub Actions
+
+This repo includes `.github/workflows/build-apk.yml`. After pushing this branch, open the repo on GitHub:
+
+1. Go to **Actions** → **Build APK**.
+2. Click **Run workflow** (or wait for the automatic run triggered by the push).
+3. When it finishes, open the run and download the **MoneyTracker-debug-apk** artifact.
+4. Install the APK on your phone.
+
+GitHub Actions installs JDK 17, Android SDK 35, and Gradle 8.9 for you, so you do not need Android Studio just to get an APK.
+
+### With Android Studio
+
 Open this folder in Android Studio and run the `app` configuration. Android Studio will create the Gradle wrapper on first sync if needed. The generated debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Project layout
