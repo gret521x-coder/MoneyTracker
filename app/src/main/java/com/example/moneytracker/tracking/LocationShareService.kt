@@ -50,7 +50,7 @@ class LocationShareService : Service() {
         override fun onLocationResult(result: LocationResult) {
             val loc = result.lastLocation ?: return
             scope.launch {
-                FamilySync.publishLocation(loc.latitude, loc.longitude)
+                FamilySync.publishLocation(loc.latitude, loc.longitude, FamilySync.deviceBattery(this@LocationShareService))
             }
         }
     }

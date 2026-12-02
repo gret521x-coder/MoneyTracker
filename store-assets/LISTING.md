@@ -32,6 +32,7 @@ FEATURES
 • Works offline, syncs when back online
 • Backup export / import
 • Live family map with driving/walking status
+• Member battery levels, map styles & 5 color themes
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

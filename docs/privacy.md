@@ -12,7 +12,7 @@ what data the app collects and how it is used.
 - **Budget data you enter:** transactions (amounts, categories, notes,
   dates) and monthly budgets.
 - **Location (only while sharing is ON):** your live position and motion
-  state (still, walking, driving) shared with your family members. Turn
+  state (still, walking, driving) and battery level shared with your family members. Turn
   sharing off anytime in the Family tab.
 
 The app collects no contacts, no photos, and runs no advertising or
