@@ -51,6 +51,8 @@ jobs:
           gradle-version: 8.9
 
       - name: Build release APK (github flavor)
+        env:
+          CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }}
         run: gradle assembleGithubRelease --stacktrace
 
       - name: Attach APK to GitHub Release

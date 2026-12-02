@@ -77,30 +77,35 @@ private fun saveMapStyle(context: Context, style: MapStyle) {
         .edit().putString(KEY_STYLE, style.name).apply()
 }
 
-private class CartoTileSource(variant: String) : OnlineTileSourceBase(
-    "Carto-$variant",
+private class CartoTileSource(style: String, apiKey: String) : OnlineTileSourceBase(
+    "Carto-$style",
     0, 20, 256, ".png",
-    arrayOf(
-        "https://a.basemaps.cartocdn.com/${variant}_all/",
-        "https://b.basemaps.cartocdn.com/${variant}_all/",
-        "https://c.basemaps.cartocdn.com/${variant}_all/",
-        "https://d.basemaps.cartocdn.com/${variant}_all/"
-    ),
+    arrayOf("https://basemaps.cartocdn.com/rastertiles/$style/"),
     "© OpenStreetMap contributors © CARTO"
 ) {
+    private val keyQuery = "?key=$apiKey"
     override fun getTileURLString(pMapTileIndex: Long): String {
         return baseUrl + MapTileIndex.getZoom(pMapTileIndex) + "/" +
             MapTileIndex.getX(pMapTileIndex) + "/" +
-            MapTileIndex.getY(pMapTileIndex) + mImageFilenameEnding
+            MapTileIndex.getY(pMapTileIndex) + mImageFilenameEnding + keyQuery
     }
 }
 
-private fun cartoSource(variant: String): ITileSource = CartoTileSource(variant)
+private fun cartoStyle(style: MapStyle): String = when (style) {
+    MapStyle.LIGHT -> "light_all" // Positron
+    MapStyle.DARK -> "dark_all" // Dark Matter
+    MapStyle.STREETS -> "voyager" // unused: Streets uses OSM directly
+}
 
-private fun sourceFor(style: MapStyle): ITileSource = when (style) {
-    MapStyle.LIGHT -> cartoSource("light")
-    MapStyle.DARK -> cartoSource("dark")
-    MapStyle.STREETS -> TileSourceFactory.MAPNIK
+/**
+ * CARTO needs the family API key (baked in at build time from secrets).
+ * Without it, fall back to OSM so the map still tries to load.
+ */
+private fun sourceFor(style: MapStyle): ITileSource {
+    if (style == MapStyle.STREETS) return TileSourceFactory.MAPNIK
+    val key = BuildConfig.CARTO_API_KEY
+    if (key.isBlank()) return TileSourceFactory.MAPNIK
+    return CartoTileSource(cartoStyle(style), key)
 }
 
 private fun attributionFor(style: MapStyle): String = when (style) {
