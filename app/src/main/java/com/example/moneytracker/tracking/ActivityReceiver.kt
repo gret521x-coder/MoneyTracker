@@ -37,6 +37,7 @@ class ActivityReceiver : BroadcastReceiver() {
             try {
                 FamilySync.init(context.applicationContext as Application)
                 FamilySync.publishActivity(label, FamilySync.deviceBattery(context))
+                FamilySync.setMoving(context, label != "still")
             } finally {
                 pending.finish()
             }

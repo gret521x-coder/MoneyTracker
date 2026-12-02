@@ -1,5 +1,6 @@
 package com.example.moneytracker.tracking
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -26,12 +27,18 @@ import kotlinx.coroutines.launch
  * Shares this phone's location with the family while enabled.
  * Runs as a foreground service (with notification) so updates keep
  * flowing when the app is in the background.
+ *
+ * Two tracking profiles, switched automatically by motion state:
+ * - ECO (still): every 2 min / 50 m, balanced power.
+ * - LIVE (driving/walking/…): every ~15 s / 10 m, high accuracy.
  */
 class LocationShareService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "location_sharing"
         private const val NOTIF_ID = 1001
+        private const val ACTION_PROFILE = "com.example.moneytracker.action.PROFILE"
+        private const val EXTRA_MOVING = "moving"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(
@@ -42,6 +49,14 @@ class LocationShareService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, LocationShareService::class.java))
+        }
+
+        /** Switch between eco tracking (still) and live tracking (moving). */
+        fun applyProfile(context: Context, moving: Boolean) {
+            val intent = Intent(context, LocationShareService::class.java)
+                .setAction(ACTION_PROFILE)
+                .putExtra(EXTRA_MOVING, moving)
+            ContextCompat.startForegroundService(context, intent)
         }
     }
 
@@ -54,6 +69,8 @@ class LocationShareService : Service() {
             }
         }
     }
+
+    private var movingProfile = false
 
     override fun onCreate() {
         super.onCreate()
@@ -68,12 +85,10 @@ class LocationShareService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Sharing location with family")
-            .setContentText("Your family can see where you are. Turn off anytime in the Family tab.")
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setOngoing(true)
-            .build()
+        if (intent?.action == ACTION_PROFILE) {
+            movingProfile = intent.getBooleanExtra(EXTRA_MOVING, false)
+        }
+        val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(
                 NOTIF_ID,
@@ -87,13 +102,39 @@ class LocationShareService : Service() {
         return START_STICKY
     }
 
-    private fun startUpdates() {
-        val request = LocationRequest.Builder(
-            Priority.PRIORITY_BALANCED_POWER_ACCURACY,
-            2 * 60 * 1000L
-        ).setMinUpdateDistanceMeters(50f)
-            .setMaxUpdateDelayMillis(5 * 60 * 1000L)
+    private fun buildNotification(): Notification {
+        val text = if (movingProfile) {
+            "Live tracking while you move — turn off anytime in the Family tab."
+        } else {
+            "Your family can see where you are. Turn off anytime in the Family tab."
+        }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Sharing location with family")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setOngoing(true)
             .build()
+    }
+
+    private fun startUpdates() {
+        runCatching {
+            LocationServices.getFusedLocationProviderClient(this)
+                .removeLocationUpdates(callback)
+        }
+        val request = if (movingProfile) {
+            LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 15_000L)
+                .setMinUpdateIntervalMillis(10_000L)
+                .setMinUpdateDistanceMeters(10f)
+                .setMaxUpdateDelayMillis(30_000L)
+                .build()
+        } else {
+            LocationRequest.Builder(
+                Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+                2 * 60 * 1000L
+            ).setMinUpdateDistanceMeters(50f)
+                .setMaxUpdateDelayMillis(5 * 60 * 1000L)
+                .build()
+        }
         try {
             LocationServices.getFusedLocationProviderClient(this)
                 .requestLocationUpdates(request, callback, Looper.getMainLooper())
