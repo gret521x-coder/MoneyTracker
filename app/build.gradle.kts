@@ -14,8 +14,13 @@ android {
         applicationId = "com.example.moneytracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.7.1"
+        // CARTO basemap key: injected at build time from the CARTO_API_KEY
+        // secret (never committed). Empty on local builds without it.
+        val cartoKey: String = (project.findProperty("CARTO_API_KEY") as String?)
+            ?: System.getenv("CARTO_API_KEY") ?: ""
+        buildConfigField("String", "CARTO_API_KEY", "\"$cartoKey\"")
     }
 
     // Distribution flavors:
