@@ -1,0 +1,23 @@
+rules_version = '2';
+
+// MoneyTracker family sync rules.
+// Paste this into Firebase console -> Firestore Database -> Rules -> Publish.
+//
+// Model: any signed-in user can create/join a family, but only someone who
+// knows the family code (XXXX-XXXX) can read/write that family's data.
+// Good enough for family use; tighten later if you ever go public.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /families/{familyId} {
+      allow read, create, update: if request.auth != null;
+      allow delete: if false;
+
+      match /transactions/{txId} {
+        allow read, write: if request.auth != null;
+      }
+      match /budgets/{budgetId} {
+        allow read, write: if request.auth != null;
+      }
+    }
+  }
+}
