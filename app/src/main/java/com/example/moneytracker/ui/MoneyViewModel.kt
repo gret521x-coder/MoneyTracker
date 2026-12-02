@@ -1,0 +1,100 @@
+package com.example.moneytracker.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.moneytracker.data.MoneyDatabase
+import com.example.moneytracker.data.MoneyRepository
+import com.example.moneytracker.data.TransactionEntity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+
+val categories: List<String> = listOf(
+    "Food",
+    "Transport",
+    "Bills",
+    "Shopping",
+    "Salary",
+    "Other"
+)
+
+const val TYPE_INCOME = "INCOME"
+const val TYPE_EXPENSE = "EXPENSE"
+
+class MoneyViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository = MoneyRepository(MoneyDatabase.get(application).moneyDao())
+    private val selectedMonth = MutableStateFlow(YearMonth.now())
+
+    val state: StateFlow<MoneyUiState> = combine(
+        repository.transactions,
+        repository.budgets,
+        selectedMonth
+    ) { transactions, budgets, month ->
+        val monthlyTransactions = transactions
+            .filter { transaction ->
+                val date = LocalDate.ofEpochDay(transaction.epochDay)
+                YearMonth.from(date) == month
+            }
+            .sortedWith(compareByDescending<TransactionEntity> { it.epochDay }.thenByDescending { it.id })
+
+        val income = monthlyTransactions
+            .filter { it.type == TYPE_INCOME }
+            .sumOf { it.amountCentavos }
+        val expenses = monthlyTransactions
+            .filter { it.type == TYPE_EXPENSE }
+            .sumOf { it.amountCentavos }
+        val categoryExpenses = monthlyTransactions
+            .filter { it.type == TYPE_EXPENSE }
+            .groupBy { it.category }
+            .mapValues { (_, items) -> items.sumOf { it.amountCentavos } }
+            .entries
+            .sortedByDescending { it.value }
+            .associate { it.key to it.value }
+
+        MoneyUiState(
+            month = month,
+            monthlyTransactions = monthlyTransactions,
+            allTransactions = transactions.sortedWith(
+                compareByDescending<TransactionEntity> { it.epochDay }.thenByDescending { it.id }
+            ),
+            income = income,
+            expenses = expenses,
+            balance = income - expenses,
+            categoryExpenses = categoryExpenses,
+            budget = budgets.firstOrNull { it.month == month.toString() }?.limitCentavos
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = MoneyUiState()
+    )
+
+    fun save(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            repository.save(transaction)
+        }
+    }
+
+    fun delete(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            repository.delete(transaction.id)
+        }
+    }
+
+    fun setBudget(limitCentavos: Long?) {
+        val month = selectedMonth.value.toString()
+        viewModelScope.launch {
+            repository.setBudget(month, limitCentavos)
+        }
+    }
+
+    fun shiftMonth(deltaMonths: Long) {
+        selectedMonth.value = selectedMonth.value.plusMonths(deltaMonths)
+    }
+}

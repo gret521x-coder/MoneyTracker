@@ -1,0 +1,130 @@
+package com.example.moneytracker.update
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import com.example.moneytracker.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class UpdateInfo(
+    val versionName: String,
+    val apkUrl: String,
+    val releaseNotes: String,
+    val publishedAt: String
+)
+
+object UpdateChecker {
+    private const val REPO = "gret521x-coder/MoneyTracker"
+    private const val LATEST_RELEASE_URL = "https://api.github.com/repos/$REPO/releases/latest"
+
+    suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
+        val connection = (URL(LATEST_RELEASE_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "MoneyTracker-Android")
+            connectTimeout = 15_000
+            readTimeout = 15_000
+        }
+
+        try {
+            if (connection.responseCode !in 200..299) return@withContext null
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(body)
+            val tag = json.optString("tag_name").trim().removePrefix("v")
+            if (tag.isBlank() || !isNewer(tag, BuildConfig.VERSION_NAME)) return@withContext null
+
+            val assets = json.optJSONArray("assets") ?: return@withContext null
+            var apkUrl: String? = null
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name")
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    apkUrl = asset.optString("browser_download_url")
+                    break
+                }
+            }
+            if (apkUrl.isNullOrBlank()) return@withContext null
+
+            UpdateInfo(
+                versionName = tag,
+                apkUrl = apkUrl,
+                releaseNotes = json.optString("body").trim(),
+                publishedAt = json.optString("published_at").trim()
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    suspend fun downloadApk(
+        context: Context,
+        update: UpdateInfo,
+        onProgress: (Float) -> Unit
+    ): File = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val file = File(dir, "MoneyTracker-${update.versionName}.apk")
+        val connection = (URL(update.apkUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "MoneyTracker-Android")
+            connectTimeout = 30_000
+            readTimeout = 30_000
+        }
+
+        try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Download failed: HTTP ${connection.responseCode}")
+            }
+            val total = connection.contentLengthLong.coerceAtLeast(1L)
+            var downloaded = 0L
+            connection.inputStream.use { input ->
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                    }
+                }
+            }
+            onProgress(1f)
+            file
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun installApk(context: Context, apkFile: File) {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(intent)
+    }
+
+    private fun isNewer(remote: String, current: String): Boolean {
+        val remoteParts = remote.split('.', '-', '_').mapNotNull { it.toIntOrNull() }
+        val currentParts = current.split('.', '-', '_').mapNotNull { it.toIntOrNull() }
+        val size = maxOf(remoteParts.size, currentParts.size)
+        for (i in 0 until size) {
+            val r = remoteParts.getOrElse(i) { 0 }
+            val c = currentParts.getOrElse(i) { 0 }
+            if (r != c) return r > c
+        }
+        return false
+    }
+}

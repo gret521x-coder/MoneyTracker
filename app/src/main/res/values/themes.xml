@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.MoneyTracker" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
