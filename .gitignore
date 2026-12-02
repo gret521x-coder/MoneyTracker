@@ -11,3 +11,6 @@ captures/
 *.apk
 !MoneyTracker-debug.apk
 !MoneyTracker-v*.apk
+# Secrets: restored from GitHub Actions secrets at build time, never in git
+/app/google-services.json
+app/moneytracker.p12
