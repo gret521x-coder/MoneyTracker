@@ -1,11 +1,14 @@
 package com.example.moneytracker.sync
 
 import android.app.Application
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import com.example.moneytracker.data.BudgetEntity
 import com.example.moneytracker.data.MoneyDatabase
 import com.example.moneytracker.data.MoneyDao
 import com.example.moneytracker.data.TransactionEntity
+import com.example.moneytracker.tracking.ActivityReceiver
 import com.example.moneytracker.tracking.LocationShareService
 import com.google.firebase.auth.ktx.auth
 import com.google.firebase.firestore.DocumentChange
@@ -14,6 +17,7 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.ktx.Firebase
+import com.google.android.gms.location.ActivityRecognition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,7 +32,8 @@ data class MemberLocation(
     val name: String = "",
     val lat: Double = 0.0,
     val lng: Double = 0.0,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    val activity: String = ""
 )
 
 /**
@@ -36,7 +41,7 @@ data class MemberLocation(
  *
  * - Local Room DB always works offline; sync runs when signed in + family joined.
  * - Money: last-write-wins by [TransactionEntity.updatedAt].
- * - Members: live location docs at families/{code}/locations/{uid}.
+ * - Members: live location + activity docs at families/{code}/locations/{uid}.
  */
 object FamilySync {
     private const val PREFS = "family_sync"
@@ -198,11 +203,30 @@ object FamilySync {
         }
         prefs().edit().putBoolean(KEY_SHARING, on).apply()
         _sharingEnabled.value = on
+        val appContext = context.applicationContext
         if (on) {
-            LocationShareService.start(context.applicationContext)
+            LocationShareService.start(appContext)
+            runCatching {
+                ActivityRecognition.getClient(appContext)
+                    .requestActivityUpdates(30_000L, activityPendingIntent(appContext))
+            }
         } else {
-            LocationShareService.stop(context.applicationContext)
+            LocationShareService.stop(appContext)
+            runCatching {
+                ActivityRecognition.getClient(appContext)
+                    .removeActivityUpdates(activityPendingIntent(appContext))
+            }
         }
+    }
+
+    private fun activityPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context.applicationContext, ActivityReceiver::class.java)
+        return PendingIntent.getBroadcast(
+            context.applicationContext,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
     }
 
     suspend fun publishLocation(lat: Double, lng: Double) {
@@ -215,6 +239,20 @@ object FamilySync {
                     "lat" to lat,
                     "lng" to lng,
                     "updatedAt" to System.currentTimeMillis()
+                ),
+                SetOptions.merge()
+            ).await()
+        }
+    }
+
+    suspend fun publishActivity(activity: String) {
+        if (!ready()) return
+        val uid = currentUid() ?: return
+        runCatching {
+            locationsCol().document(uid).set(
+                mapOf(
+                    "activity" to activity,
+                    "activityAt" to System.currentTimeMillis()
                 ),
                 SetOptions.merge()
             ).await()
@@ -312,7 +350,8 @@ object FamilySync {
                     name = data["name"] as? String ?: "",
                     lat = (data["lat"] as? Number)?.toDouble() ?: 0.0,
                     lng = (data["lng"] as? Number)?.toDouble() ?: 0.0,
-                    updatedAt = (data["updatedAt"] as? Number)?.toLong() ?: 0L
+                    updatedAt = (data["updatedAt"] as? Number)?.toLong() ?: 0L,
+                    activity = data["activity"] as? String ?: ""
                 )
             }
         }
@@ -414,11 +453,8 @@ object FamilySync {
         for (key in getPending().filter { it.startsWith("b:") }) {
             val month = key.removePrefix("b:")
             val ok = runCatching { budgetCol().document(month).delete().await() }.isSuccess
-            if (ok) {
-                removePending(key)
-                removeKnownBudget(month)
-                mutable.remove(month)
-            }
+            if (!ok) addPending("b:$month")
+            removeKnownBudget(month)
         }
         for (month in getKnownBudgets() - mutable.keys) {
             dao.deleteBudget(month)
