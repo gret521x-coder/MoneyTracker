@@ -204,6 +204,7 @@ object FamilySync {
         }
         prefs().edit().putBoolean(KEY_SHARING, on).apply()
         _sharingEnabled.value = on
+        _moving.value = false
         val appContext = context.applicationContext
         if (on) {
             LocationShareService.start(appContext)
@@ -217,6 +218,18 @@ object FamilySync {
                 ActivityRecognition.getClient(appContext)
                     .removeActivityUpdates(activityPendingIntent(appContext))
             }
+        }
+    }
+
+    private val _moving = MutableStateFlow(false)
+    val moving: StateFlow<Boolean> = _moving.asStateFlow()
+
+    /** Called when motion state changes; switches the tracking profile. */
+    fun setMoving(context: Context, moving: Boolean) {
+        if (_moving.value == moving) return
+        _moving.value = moving
+        if (_sharingEnabled.value) {
+            LocationShareService.applyProfile(context.applicationContext, moving)
         }
     }
 

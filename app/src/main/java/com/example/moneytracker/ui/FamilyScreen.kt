@@ -239,8 +239,14 @@ private fun MemberRow(
                     )
                 } else {
                     Spacer(Modifier.height(2.dp))
+                    val live = System.currentTimeMillis() - location.updatedAt < 60_000L
+                    val statusLine = if (live) {
+                        "🟢 Live · ${activityEmoji(location.activity)}${activityLabel(location.activity)}"
+                    } else {
+                        "${activityEmoji(location.activity)}${activityLabel(location.activity)} · ${timeAgo(location.updatedAt)}"
+                    }
                     Text(
-                        "${activityEmoji(location.activity)}${activityLabel(location.activity)} · ${timeAgo(location.updatedAt)}",
+                        statusLine,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold
                     )

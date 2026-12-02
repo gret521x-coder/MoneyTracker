@@ -1,6 +1,8 @@
 package com.example.moneytracker.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.view.animation.LinearInterpolator
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -36,15 +38,17 @@ import org.osmdroid.tileprovider.tilesource.ITileSource
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
-import org.osmdroid.util.MapTileIndex
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 
 private const val MAP_PREFS = "family_map"
 private const val KEY_STYLE = "map_style"
+private const val TRAIL_MAX_POINTS = 120
 
 /**
  * Free basemap styles (no API keys). CARTO tiles are the default because
@@ -113,9 +117,22 @@ private fun attributionFor(style: MapStyle): String = when (style) {
     else -> "© OpenStreetMap · © CARTO"
 }
 
+private val trailColors = listOf(
+    0xFF4CAF50.toInt(),
+    0xFF2196F3.toInt(),
+    0xFFFF9800.toInt(),
+    0xFF9C27B0.toInt(),
+    0xFFE91E63.toInt(),
+    0xFF00BCD4.toInt()
+)
+
+private fun trailColorFor(uid: String): Int =
+    trailColors[(uid.hashCode() and Int.MAX_VALUE) % trailColors.size]
+
 /**
  * Interactive family map (free basemaps — no API key).
- * Shows every sharing member as a tappable pin.
+ * Shows every sharing member as a tappable pin, with smooth live movement
+ * and a breadcrumb trail of where each member has been.
  *
  * @param focus when [focusSeq] changes, the map centers on this member.
  */
@@ -136,6 +153,11 @@ fun FamilyMap(
     var appliedStyle by remember { mutableStateOf<MapStyle?>(null) }
     var lastFocusSeq by remember { mutableIntStateOf(focusSeq) }
 
+    // Live-movement state (local only — trails live for this session).
+    val trails = remember { mutableMapOf<String, MutableList<GeoPoint>>() }
+    val shownPos = remember { mutableMapOf<String, GeoPoint>() }
+    val animators = remember { mutableMapOf<String, ValueAnimator>() }
+
     fun fitAll(map: MapView, points: List<GeoPoint>) {
         if (points.isEmpty()) return
         if (points.size == 1) {
@@ -144,6 +166,40 @@ fun FamilyMap(
         } else {
             val box = BoundingBox.fromGeoPoints(points)
             map.zoomToBoundingBox(box.increaseByScale(1.3f), false, 120)
+        }
+    }
+
+    /** Glide a pin from its last shown spot to the new one. */
+    fun animateMarker(map: MapView, uid: String, marker: Marker, target: GeoPoint) {
+        animators[uid]?.cancel()
+        val start = shownPos[uid]
+        if (start == null || start == target ||
+            start.distanceToAsDouble(target) > 2000.0
+        ) {
+            marker.position = target
+            shownPos[uid] = target
+            return
+        }
+        runCatching {
+            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 1200L
+                interpolator = LinearInterpolator()
+                addUpdateListener { v ->
+                    val f = v.animatedValue as Float
+                    val pos = GeoPoint(
+                        start.latitude + (target.latitude - start.latitude) * f,
+                        start.longitude + (target.longitude - start.longitude) * f
+                    )
+                    marker.position = pos
+                    shownPos[uid] = pos
+                    map.invalidate()
+                }
+            }
+            animators[uid] = animator
+            animator.start()
+        }.onFailure {
+            marker.position = target
+            shownPos[uid] = target
         }
     }
 
@@ -158,6 +214,8 @@ fun FamilyMap(
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
+            animators.values.forEach { runCatching { it.cancel() } }
+            animators.clear()
             mapRef?.onDetach()
             mapRef = null
         }
@@ -198,19 +256,35 @@ fun FamilyMap(
                     appliedStyle = style
                     map.setTileSource(sourceFor(style))
                 }
-                map.overlays.removeAll { it is Marker }
+                map.overlays.removeAll { it is Marker || it is Polyline }
                 val points = mutableListOf<GeoPoint>()
                 for ((uid, loc) in locations) {
                     val point = GeoPoint(loc.lat, loc.lng)
                     points.add(point)
+                    // Breadcrumb trail (session-local).
+                    val trail = trails.getOrPut(uid) { mutableListOf() }
+                    if (trail.lastOrNull() != point) {
+                        trail.add(point)
+                        while (trail.size > TRAIL_MAX_POINTS) trail.removeAt(0)
+                    }
                     val battery = if (loc.battery in 0..100) " · 🔋${loc.battery}%" else ""
                     val marker = Marker(map).apply {
-                        position = point
                         title = names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
                         snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)} · ${timeAgo(loc.updatedAt)}$battery"
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                     }
+                    animateMarker(map, uid, marker, point)
                     map.overlays.add(marker)
+                }
+                // Draw trails under the pins.
+                for ((uid, trail) in trails) {
+                    if (trail.size < 2 || !locations.containsKey(uid)) continue
+                    val line = Polyline().apply {
+                        setPoints(trail.toList())
+                        outlinePaint.color = trailColorFor(uid)
+                        outlinePaint.strokeWidth = 10f
+                    }
+                    map.overlays.add(0, line)
                 }
                 map.invalidate()
                 if (focusSeq != lastFocusSeq) {
