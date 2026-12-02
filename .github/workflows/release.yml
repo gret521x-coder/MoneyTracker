@@ -1,8 +1,8 @@
 name: Release APK
 
-# Automatic publishing: push a version tag (e.g. v1.3) and this builds the
-# signed release APK and attaches it to the GitHub Release. Phones on older
-# versions then get the in-app "Update available" popup.
+# Automatic publishing: push a version tag (e.g. v1.4) and this builds the
+# signed github-flavor release APK and attaches it to the GitHub Release.
+# Phones on older versions then get the in-app "Update available" popup.
 on:
   push:
     tags:
@@ -32,22 +32,22 @@ jobs:
         run: |
           export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
 
-      - name: Build release APK
-        run: gradle assembleRelease --stacktrace
+      - name: Build release APK (github flavor)
+        run: gradle assembleGithubRelease --stacktrace
 
       - name: Attach APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          APK_OUT="app/build/outputs/apk/release/app-release.apk"
+          APK_OUT="app/build/outputs/apk/github/release/app-github-release.apk"
           ASSET="MoneyTracker-${TAG}.apk"
           cp "$APK_OUT" "$ASSET"
           ls -lh "$ASSET"

@@ -8,21 +8,37 @@ plugins {
 
 android {
     namespace = "com.example.moneytracker"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.example.moneytracker"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        targetSdk = 36
+        versionCode = 5
+        versionName = "1.4"
+    }
+
+    // Distribution flavors:
+    // - github: sideload APK with in-app self-update from GitHub Releases.
+    // - play: Play Store bundle; self-update removed (Play policy forbids it).
+    flavorDimensions += "dist"
+    productFlavors {
+        create("github") {
+            dimension = "dist"
+            buildConfigField("Boolean", "SELF_UPDATE_ENABLED", "true")
+        }
+        create("play") {
+            dimension = "dist"
+            buildConfigField("Boolean", "SELF_UPDATE_ENABLED", "false")
+        }
     }
 
     signingConfigs {
-        // Permanent family key: every build (debug + release) uses it so
-        // updates always install cleanly and Google Sign-In keeps working.
+        // Permanent family key: every build uses it so updates always
+        // install cleanly and Google Sign-In keeps working. Also used as
+        // the Play upload key.
         // This is a personal family-app key committed for simplicity —
-        // do NOT reuse it for Play Store apps.
+        // do NOT reuse it for other Play Store apps.
         create("family") {
             storeFile = file("moneytracker.p12")
             storePassword = "moneytracker"

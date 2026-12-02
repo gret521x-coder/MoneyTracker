@@ -34,27 +34,27 @@ jobs:
           ls "$ANDROID_SDK_ROOT/cmdline-tools" || true
           export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
 
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build debug APK (github flavor)
+        run: gradle assembleGithubDebug --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: MoneyTracker-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/github/debug/*.apk
           if-no-files-found: error
 
       - name: Commit APK to branch
         run: |
-          APK_OUT="app/build/outputs/apk/debug/app-debug.apk"
-          DEST="MoneyTracker-v1.3-debug.apk"
+          APK_OUT="app/build/outputs/apk/github/debug/app-github-debug.apk"
+          DEST="MoneyTracker-v1.4-debug.apk"
           cp "$APK_OUT" "$DEST"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -62,6 +62,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No APK changes to commit"
           else
-            git commit -m "Add built debug APK v1.3 [skip ci]"
+            git commit -m "Add built debug APK v1.4 [skip ci]"
             git push origin "HEAD:${{ github.ref_name }}"
           fi
