@@ -1,16 +1,23 @@
 package com.example.moneytracker.ui
 
 import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -22,9 +29,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.sync.MemberLocation
 import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.ITileSource
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
@@ -32,20 +42,85 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 
+private const val MAP_PREFS = "family_map"
+private const val KEY_STYLE = "map_style"
+
 /**
- * Interactive family map (OpenStreetMap — free, no API key).
+ * Free basemap styles (no API keys). CARTO tiles are the default because
+ * OpenStreetMap's volunteer servers aggressively rate-limit/block app
+ * traffic; classic OSM streets stay available as an option.
+ */
+enum class MapStyle(val displayName: String, val chip: String) {
+    LIGHT("Light", "☀️ Light"),
+    DARK("Dark", "🌙 Dark"),
+    STREETS("Streets", "🛣️ Streets");
+
+    fun next(): MapStyle = when (this) {
+        LIGHT -> DARK
+        DARK -> STREETS
+        STREETS -> LIGHT
+    }
+}
+
+private fun loadMapStyle(context: Context, systemDark: Boolean): MapStyle {
+    val name = context.getSharedPreferences(MAP_PREFS, Context.MODE_PRIVATE)
+        .getString(KEY_STYLE, null)
+    if (name != null) {
+        runCatching { return MapStyle.valueOf(name) }
+    }
+    return if (systemDark) MapStyle.DARK else MapStyle.LIGHT
+}
+
+private fun saveMapStyle(context: Context, style: MapStyle) {
+    context.getSharedPreferences(MAP_PREFS, Context.MODE_PRIVATE)
+        .edit().putString(KEY_STYLE, style.name).apply()
+}
+
+private fun cartoSource(variant: String): ITileSource = XYTileSource(
+    "Carto$variant",
+    0, 0, 20, 256, ".png",
+    arrayOf(
+        "https://a.basemaps.cartocdn.com/${variant}_all/",
+        "https://b.basemaps.cartocdn.com/${variant}_all/",
+        "https://c.basemaps.cartocdn.com/${variant}_all/",
+        "https://d.basemaps.cartocdn.com/${variant}_all/"
+    ),
+    "© OpenStreetMap contributors © CARTO"
+)
+
+private fun sourceFor(style: MapStyle): ITileSource = when (style) {
+    MapStyle.LIGHT -> cartoSource("light")
+    MapStyle.DARK -> cartoSource("dark")
+    MapStyle.STREETS -> TileSourceFactory.MAPNIK
+}
+
+private fun attributionFor(style: MapStyle): String = when (style) {
+    MapStyle.STREETS -> "© OpenStreetMap contributors"
+    else -> "© OpenStreetMap · © CARTO"
+}
+
+/**
+ * Interactive family map (free basemaps — no API key).
  * Shows every sharing member as a tappable pin.
+ *
+ * @param focus when [focusSeq] changes, the map centers on this member.
  */
 @Composable
 fun FamilyMap(
     locations: Map<String, MemberLocation>,
     names: Map<String, String>,
+    focus: MemberLocation?,
+    focusSeq: Int,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val systemDark = isSystemInDarkTheme()
     var mapRef by remember { mutableStateOf<MapView?>(null) }
     var fitted by remember { mutableStateOf(false) }
+    var style by remember { mutableStateOf(loadMapStyle(context, systemDark)) }
+    var appliedStyle by remember { mutableStateOf<MapStyle?>(null) }
+    var lastFocusSeq by remember { mutableIntStateOf(focusSeq) }
 
     fun fitAll(map: MapView, points: List<GeoPoint>) {
         if (points.isEmpty()) return
@@ -74,16 +149,24 @@ fun FamilyMap(
         }
     }
 
+    // Policy-compliant User-Agent: app name + version + contact. Set both
+    // before AND after load() so a stale cached value can never win.
+    val userAgent =
+        "Family/${BuildConfig.VERSION_NAME} (${context.packageName}; +https://github.com/gret521x-coder/MoneyTracker)"
+
     Box(modifier = modifier) {
         AndroidView(
             factory = { ctx ->
-                Configuration.getInstance().load(
+                val config = Configuration.getInstance()
+                config.userAgentValue = userAgent
+                config.load(
                     ctx,
                     ctx.getSharedPreferences("osmdroid", Context.MODE_PRIVATE)
                 )
-                Configuration.getInstance().userAgentValue = ctx.packageName
+                config.userAgentValue = userAgent
                 MapView(ctx).apply {
-                    setTileSource(TileSourceFactory.MAPNIK)
+                    setTileSource(sourceFor(style))
+                    appliedStyle = style
                     setMultiTouchControls(true)
                     controller.setZoom(13.0)
                     runCatching {
@@ -97,26 +180,68 @@ fun FamilyMap(
                 }
             },
             update = { map ->
+                if (appliedStyle != style) {
+                    appliedStyle = style
+                    map.setTileSource(sourceFor(style))
+                }
                 map.overlays.removeAll { it is Marker }
                 val points = mutableListOf<GeoPoint>()
                 for ((uid, loc) in locations) {
                     val point = GeoPoint(loc.lat, loc.lng)
                     points.add(point)
+                    val battery = if (loc.battery in 0..100) " · 🔋${loc.battery}%" else ""
                     val marker = Marker(map).apply {
                         position = point
                         title = names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
-                        snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)} · ${timeAgo(loc.updatedAt)}"
+                        snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)} · ${timeAgo(loc.updatedAt)}$battery"
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                     }
                     map.overlays.add(marker)
                 }
                 map.invalidate()
-                if (!fitted && points.isNotEmpty()) {
+                if (focusSeq != lastFocusSeq) {
+                    lastFocusSeq = focusSeq
+                    val target = focus
+                    if (target != null) {
+                        map.post {
+                            map.controller.setZoom(16.0)
+                            map.controller.setCenter(GeoPoint(target.lat, target.lng))
+                        }
+                    }
+                } else if (!fitted && points.isNotEmpty()) {
                     fitted = true
                     map.post { fitAll(map, points) }
                 }
             },
             modifier = Modifier.fillMaxSize()
+        )
+        // Map style switcher.
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            tonalElevation = 4.dp,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(12.dp)
+                .clickable {
+                    style = style.next()
+                    saveMapStyle(context, style)
+                }
+        ) {
+            Text(
+                style.chip,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+        // Required basemap attribution.
+        Text(
+            attributionFor(style),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(12.dp)
         )
         FloatingActionButton(
             onClick = {

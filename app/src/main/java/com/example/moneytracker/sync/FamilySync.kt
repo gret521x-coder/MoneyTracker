@@ -33,7 +33,8 @@ data class MemberLocation(
     val lat: Double = 0.0,
     val lng: Double = 0.0,
     val updatedAt: Long = 0L,
-    val activity: String = ""
+    val activity: String = "",
+    val battery: Int = -1
 )
 
 /**
@@ -229,7 +230,13 @@ object FamilySync {
         )
     }
 
-    suspend fun publishLocation(lat: Double, lng: Double) {
+    /** Battery % of this phone. No permission needed. -1 when unknown. */
+    fun deviceBattery(context: Context): Int = runCatching {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+        bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+    }.getOrNull()?.takeIf { it in 0..100 } ?: -1
+
+    suspend fun publishLocation(lat: Double, lng: Double, battery: Int = -1) {
         if (!ready()) return
         val uid = currentUid() ?: return
         runCatching {
@@ -238,6 +245,7 @@ object FamilySync {
                     "name" to ownerName(),
                     "lat" to lat,
                     "lng" to lng,
+                    "battery" to battery,
                     "updatedAt" to System.currentTimeMillis()
                 ),
                 SetOptions.merge()
@@ -245,13 +253,14 @@ object FamilySync {
         }
     }
 
-    suspend fun publishActivity(activity: String) {
+    suspend fun publishActivity(activity: String, battery: Int = -1) {
         if (!ready()) return
         val uid = currentUid() ?: return
         runCatching {
             locationsCol().document(uid).set(
                 mapOf(
                     "activity" to activity,
+                    "battery" to battery,
                     "activityAt" to System.currentTimeMillis()
                 ),
                 SetOptions.merge()
@@ -351,7 +360,8 @@ object FamilySync {
                     lat = (data["lat"] as? Number)?.toDouble() ?: 0.0,
                     lng = (data["lng"] as? Number)?.toDouble() ?: 0.0,
                     updatedAt = (data["updatedAt"] as? Number)?.toLong() ?: 0L,
-                    activity = data["activity"] as? String ?: ""
+                    activity = data["activity"] as? String ?: "",
+                    battery = (data["battery"] as? Number)?.toInt() ?: -1
                 )
             }
         }

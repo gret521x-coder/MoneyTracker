@@ -13,7 +13,9 @@ import com.example.moneytracker.ui.AuthGate
 import com.example.moneytracker.ui.MoneyTrackerApp
 import com.example.moneytracker.ui.SessionViewModel
 import com.example.moneytracker.ui.theme.MoneyTrackerTheme
+import com.example.moneytracker.ui.theme.loadAppTheme
 import com.example.moneytracker.ui.theme.loadThemeMode
+import com.example.moneytracker.ui.theme.saveAppTheme
 import com.example.moneytracker.ui.theme.saveThemeMode
 
 class MainActivity : ComponentActivity() {
@@ -22,7 +24,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             var themeMode by remember { mutableStateOf(loadThemeMode(this@MainActivity)) }
-            MoneyTrackerTheme(mode = themeMode) {
+            var appTheme by remember { mutableStateOf(loadAppTheme(this@MainActivity)) }
+            MoneyTrackerTheme(mode = themeMode, theme = appTheme) {
                 val session: SessionViewModel = viewModel()
                 AuthGate(session = session) {
                     MoneyTrackerApp(
@@ -31,6 +34,11 @@ class MainActivity : ComponentActivity() {
                         onThemeModeChange = {
                             themeMode = it
                             saveThemeMode(this@MainActivity, it)
+                        },
+                        theme = appTheme,
+                        onThemeChange = {
+                            appTheme = it
+                            saveAppTheme(this@MainActivity, it)
                         }
                     )
                 }

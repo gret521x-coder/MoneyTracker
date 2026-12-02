@@ -8,7 +8,9 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,17 +18,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +56,10 @@ fun FamilyScreen(session: SessionViewModel) {
     val memberNames by FamilySync.memberNames.collectAsState()
     val locations by FamilySync.memberLocations.collectAsState()
     var myLatLng by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+
+    // Tap a member card to center the map on them.
+    var focusUid by remember { mutableStateOf<String?>(null) }
+    var focusSeq by remember { mutableIntStateOf(0) }
 
     fun hasLocationPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -138,12 +148,16 @@ fun FamilyScreen(session: SessionViewModel) {
             }
         }
 
-        Card(modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f)) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1.5f)
+        ) {
             FamilyMap(
                 locations = locations,
                 names = memberNames,
+                focus = focusUid?.let { locations[it] },
+                focusSeq = focusSeq,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -164,9 +178,13 @@ fun FamilyScreen(session: SessionViewModel) {
             } else {
                 items(memberUids, key = { it }) { uid ->
                     MemberRow(
-                        name = memberNames[uid] ?: "Family member",
+                        name = memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Family member",
                         location = locations[uid],
-                        myLatLng = myLatLng
+                        myLatLng = myLatLng,
+                        onFocus = {
+                            focusUid = uid
+                            focusSeq++
+                        }
                     )
                 }
             }
@@ -178,54 +196,86 @@ fun FamilyScreen(session: SessionViewModel) {
 private fun MemberRow(
     name: String,
     location: MemberLocation?,
-    myLatLng: Pair<Double, Double>?
+    myLatLng: Pair<Double, Double>?,
+    onFocus: () -> Unit
 ) {
     val context = LocalContext.current
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(name, fontWeight = FontWeight.SemiBold)
-            if (location == null) {
-                Spacer(Modifier.height(4.dp))
+    Card(
+        onClick = { if (location != null) onFocus() },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Avatar: initial letter in a theme-colored circle.
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(
+                        MaterialTheme.colorScheme.primaryContainer,
+                        CircleShape
+                    )
+            ) {
                 Text(
-                    "Not sharing yet",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    name.trim().firstOrNull()?.uppercase() ?: "•",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
-            } else {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "${activityEmoji(location.activity)}${activityLabel(location.activity)} · ${timeAgo(location.updatedAt)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                val distance = distanceText(myLatLng, location)
-                if (distance != null) {
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(name, fontWeight = FontWeight.SemiBold)
+                if (location == null) {
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        distance,
+                        "Not sharing yet",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "${activityEmoji(location.activity)}${activityLabel(location.activity)} · ${timeAgo(location.updatedAt)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        listOfNotNull(
+                            distanceText(myLatLng, location),
+                            batteryText(location.battery)
+                        ).joinToString(" · ").ifEmpty { " " },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Row {
-                    OutlinedButton(
-                        onClick = {
-                            val uri = Uri.parse(
-                                "geo:0,0?q=${location.lat},${location.lng}(${Uri.encode(name)})"
-                            )
-                            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            runCatching { context.startActivity(intent) }
+            }
+            if (location != null) {
+                TextButton(
+                    onClick = {
+                        val uri = Uri.parse(
+                            "geo:0,0?q=${location.lat},${location.lng}(${Uri.encode(name)})"
+                        )
+                        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                    ) {
-                        Text("Open in Maps")
+                        runCatching { context.startActivity(intent) }
                     }
+                ) {
+                    Text("Maps")
                 }
             }
         }
     }
 }
+
+private fun batteryText(battery: Int): String? =
+    if (battery in 0..100) "🔋 $battery%" else null
 
 private fun distanceText(
     mine: Pair<Double, Double>?,

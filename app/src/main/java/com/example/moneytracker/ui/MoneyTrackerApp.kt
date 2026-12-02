@@ -1,5 +1,6 @@
 package com.example.moneytracker.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -43,6 +45,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -79,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.data.TransactionEntity
+import com.example.moneytracker.ui.theme.AppTheme
 import com.example.moneytracker.ui.theme.ThemeMode
 import com.example.moneytracker.update.UpdateChecker
 import com.example.moneytracker.update.UpdateInfo
@@ -111,7 +115,9 @@ fun MoneyTrackerApp(
     viewModel: MoneyViewModel = viewModel(),
     session: SessionViewModel = viewModel(),
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    onThemeModeChange: (ThemeMode) -> Unit = {}
+    onThemeModeChange: (ThemeMode) -> Unit = {},
+    theme: AppTheme = AppTheme.PLUM,
+    onThemeChange: (AppTheme) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -202,6 +208,27 @@ fun MoneyTrackerApp(
                                     themeMenuExpanded = false
                                 }
                             )
+                            HorizontalDivider()
+                            AppTheme.entries.forEach { appTheme ->
+                                DropdownMenuItem(
+                                    text = { Text(appTheme.displayName) },
+                                    leadingIcon = {
+                                        if (theme == appTheme) {
+                                            Icon(Icons.Filled.Check, contentDescription = null)
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .background(appTheme.dotColor, CircleShape)
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        onThemeChange(appTheme)
+                                        themeMenuExpanded = false
+                                    }
+                                )
+                            }
                         }
                     }
                     IconButton(onClick = { showAccountDialog = true }) {

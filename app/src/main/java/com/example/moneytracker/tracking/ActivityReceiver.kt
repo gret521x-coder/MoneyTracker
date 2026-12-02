@@ -36,7 +36,7 @@ class ActivityReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 FamilySync.init(context.applicationContext as Application)
-                FamilySync.publishActivity(label)
+                FamilySync.publishActivity(label, FamilySync.deviceBattery(context))
             } finally {
                 pending.finish()
             }
