@@ -37,8 +37,8 @@ android {
         // Permanent family key: every build uses it so updates always
         // install cleanly and Google Sign-In keeps working. Also used as
         // the Play upload key.
-        // This is a personal family-app key committed for simplicity —
-        // do NOT reuse it for other Play Store apps.
+        // The key file lives in GitHub Actions secrets (SIGNING_P12_B64),
+        // never in git — do NOT commit it. Do NOT reuse it for other apps.
         create("family") {
             storeFile = file("moneytracker.p12")
             storePassword = "moneytracker"
