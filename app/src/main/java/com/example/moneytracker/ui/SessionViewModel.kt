@@ -103,6 +103,10 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         _offlineSkipped.value = true
     }
 
+    fun unskip() {
+        _offlineSkipped.value = false
+    }
+
     fun showError(message: String) {
         _error.value = message
     }
