@@ -31,6 +31,7 @@ FEATURES
 • Dark / Light / Auto themes
 • Works offline, syncs when back online
 • Backup export / import
+• Live family map with driving/walking status
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

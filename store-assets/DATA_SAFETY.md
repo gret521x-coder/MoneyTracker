@@ -21,8 +21,10 @@ not sold to anyone.
    Collected: Yes · Shared: Yes · Required · Purpose: App functionality
 4. **App activity → App interactions** (using the tracker)
    Collected: Yes · Shared: Yes · Required · Purpose: App functionality
+5. **Location → Precise location** (only while family sharing is ON)
+   Collected: Yes · Shared: Yes · Optional (toggle in Family tab) · Purpose: App functionality
 
-Everything else (location, contacts, photos, health, etc.): **not collected**.
+Everything else (contacts, photos, health, etc.): **not collected**.
 
 ## Notes for review (if asked)
 - No advertising SDKs, no analytics SDKs, no third-party logins besides Google.

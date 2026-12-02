@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -93,67 +92,83 @@ fun FamilyScreen(session: SessionViewModel) {
         return
     }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Share my location", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "While ON, your family sees where you are — even with the app closed. Your last spot stays visible when you turn it off.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = sharing,
-                            onCheckedChange = { on ->
-                                if (!on) {
-                                    FamilySync.setSharing(context, false)
-                                } else if (hasLocationPermission()) {
-                                    FamilySync.setSharing(context, true)
-                                } else {
-                                    val perms = mutableListOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION
-                                    )
-                                    if (Build.VERSION.SDK_INT >= 33) {
-                                        perms.add(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                    permissionLauncher.launch(perms.toTypedArray())
-                                }
-                            }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Share my location", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "While ON, your family sees where you are — even with the app closed. Your last spot stays visible when you turn it off.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Switch(
+                        checked = sharing,
+                        onCheckedChange = { on ->
+                            if (!on) {
+                                FamilySync.setSharing(context, false)
+                            } else if (hasLocationPermission()) {
+                                FamilySync.setSharing(context, true)
+                            } else {
+                                val perms = mutableListOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                                if (Build.VERSION.SDK_INT >= 29) {
+                                    perms.add(Manifest.permission.ACTIVITY_RECOGNITION)
+                                }
+                                if (Build.VERSION.SDK_INT >= 33) {
+                                    perms.add(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                permissionLauncher.launch(perms.toTypedArray())
+                            }
+                        }
+                    )
                 }
             }
         }
-        item {
-            Text(
-                "Family members (${memberUids.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+
+        Card(modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)) {
+            FamilyMap(
+                locations = locations,
+                names = memberNames,
+                modifier = Modifier.fillMaxSize()
             )
         }
-        if (memberUids.isEmpty()) {
-            item { Text("No members yet.") }
-        } else {
-            items(memberUids, key = { it }) { uid ->
-                MemberRow(
-                    uid = uid,
-                    name = memberNames[uid] ?: "Family member",
-                    location = locations[uid],
-                    myLatLng = myLatLng
-                )
+
+        Text(
+            "Family members (${memberUids.size})",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (memberUids.isEmpty()) {
+                item { Text("No members yet.") }
+            } else {
+                items(memberUids, key = { it }) { uid ->
+                    MemberRow(
+                        name = memberNames[uid] ?: "Family member",
+                        location = locations[uid],
+                        myLatLng = myLatLng
+                    )
+                }
             }
         }
     }
@@ -161,7 +176,6 @@ fun FamilyScreen(session: SessionViewModel) {
 
 @Composable
 private fun MemberRow(
-    uid: String,
     name: String,
     location: MemberLocation?,
     myLatLng: Pair<Double, Double>?
@@ -180,16 +194,16 @@ private fun MemberRow(
             } else {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    timeAgo(location.updatedAt),
+                    "${activityEmoji(location.activity)}${activityLabel(location.activity)} · ${timeAgo(location.updatedAt)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontWeight = FontWeight.SemiBold
                 )
                 val distance = distanceText(myLatLng, location)
                 if (distance != null) {
                     Text(
                         distance,
                         style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -210,15 +224,6 @@ private fun MemberRow(
                 }
             }
         }
-    }
-}
-
-private fun timeAgo(updatedAt: Long): String {
-    val minutes = ((System.currentTimeMillis() - updatedAt) / 60_000L).coerceAtLeast(0)
-    return when {
-        minutes < 1 -> "Updated just now"
-        minutes < 60 -> "Updated $minutes min ago"
-        else -> "Updated ${minutes / 60} h ago"
     }
 }
 

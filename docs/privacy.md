@@ -11,9 +11,12 @@ what data the app collects and how it is used.
   identify you to your family wallet.
 - **Budget data you enter:** transactions (amounts, categories, notes,
   dates) and monthly budgets.
+- **Location (only while sharing is ON):** your live position and motion
+  state (still, walking, driving) shared with your family members. Turn
+  sharing off anytime in the Family tab.
 
-The app collects no location data, no contacts, no photos, and runs no
-advertising or analytics SDKs.
+The app collects no contacts, no photos, and runs no advertising or
+analytics SDKs.
 
 ## How your data is used and stored
 
