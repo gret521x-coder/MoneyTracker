@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
@@ -77,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.data.TransactionEntity
+import com.example.moneytracker.ui.theme.ThemeMode
 import com.example.moneytracker.update.UpdateChecker
 import com.example.moneytracker.update.UpdateInfo
 import kotlinx.coroutines.launch
@@ -106,7 +108,9 @@ private val chartColors: List<Color> = listOf(
 @Composable
 fun MoneyTrackerApp(
     viewModel: MoneyViewModel = viewModel(),
-    session: SessionViewModel = viewModel()
+    session: SessionViewModel = viewModel(),
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onThemeModeChange: (ThemeMode) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -114,6 +118,7 @@ fun MoneyTrackerApp(
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var themeMenuExpanded by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -156,6 +161,49 @@ fun MoneyTrackerApp(
                     }
                 },
                 actions = {
+                    Box {
+                        IconButton(onClick = { themeMenuExpanded = true }) {
+                            Icon(Icons.Filled.DarkMode, contentDescription = "Theme")
+                        }
+                        DropdownMenu(
+                            expanded = themeMenuExpanded,
+                            onDismissRequest = { themeMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("System default") },
+                                leadingIcon = {
+                                    if (themeMode == ThemeMode.SYSTEM) Icon(Icons.Filled.Check, contentDescription = null)
+                                },
+                                onClick = {
+                                    onThemeModeChange(ThemeMode.SYSTEM)
+                                    themeMenuExpanded = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Light") },
+                                leadingIcon = {
+                                    if (themeMode == ThemeMode.LIGHT) Icon(Icons.Filled.Check, contentDescription = null)
+                                },
+                                onClick = {
+                                    onThemeModeChange(ThemeMode.LIGHT)
+                                    themeMenuExpanded = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Dark") },
+                                leadingIcon = {
+                                    if (themeMode == ThemeMode.DARK) Icon(Icons.Filled.Check, contentDescription = null)
+                                },
+                                onClick = {
+                                    onThemeModeChange(ThemeMode.DARK)
+                                    themeMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                    IconButton(onClick = { showAccountDialog = true }) {
+                        Icon(Icons.Filled.AccountCircle, contentDescription = "Account & family")
+                    }
                     if (checkingUpdate) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
@@ -248,6 +296,14 @@ fun MoneyTrackerApp(
                 viewModel.setBudget(it)
                 showBudgetDialog = false
             }
+        )
+    }
+
+    if (showAccountDialog) {
+        AccountDialog(
+            vm = viewModel,
+            session = session,
+            onDismiss = { showAccountDialog = false }
         )
     }
 
@@ -886,7 +942,9 @@ private fun TransactionDialog(
                             type = selectedType,
                             category = selectedCategory,
                             epochDay = selectedEpochDay,
-                            note = noteText.trim()
+                            note = noteText.trim(),
+                            remoteId = existing?.remoteId ?: "",
+                            owner = existing?.owner ?: ""
                         )
                     )
                 }
