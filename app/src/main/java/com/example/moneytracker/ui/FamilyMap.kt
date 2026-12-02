@@ -33,9 +33,10 @@ import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.sync.MemberLocation
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.ITileSource
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.MapTileIndex
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
@@ -76,9 +77,9 @@ private fun saveMapStyle(context: Context, style: MapStyle) {
         .edit().putString(KEY_STYLE, style.name).apply()
 }
 
-private fun cartoSource(variant: String): ITileSource = XYTileSource(
-    "Carto$variant",
-    0, 0, 20, 256, ".png",
+private class CartoTileSource(variant: String) : OnlineTileSourceBase(
+    "Carto-$variant",
+    0, 20, 256, ".png",
     arrayOf(
         "https://a.basemaps.cartocdn.com/${variant}_all/",
         "https://b.basemaps.cartocdn.com/${variant}_all/",
@@ -86,7 +87,15 @@ private fun cartoSource(variant: String): ITileSource = XYTileSource(
         "https://d.basemaps.cartocdn.com/${variant}_all/"
     ),
     "© OpenStreetMap contributors © CARTO"
-)
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        return baseUrl + MapTileIndex.getZoom(pMapTileIndex) + "/" +
+            MapTileIndex.getX(pMapTileIndex) + "/" +
+            MapTileIndex.getY(pMapTileIndex) + mImageFilenameEnding
+    }
+}
+
+private fun cartoSource(variant: String): ITileSource = CartoTileSource(variant)
 
 private fun sourceFor(style: MapStyle): ITileSource = when (style) {
     MapStyle.LIGHT -> cartoSource("light")
