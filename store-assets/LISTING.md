@@ -2,7 +2,7 @@
 
 ## App name (max 30 chars)
 ```
-Money Tracker – Family Budget
+Family – Budget & Tracker
 ```
 
 ## Short description (max 80 chars)

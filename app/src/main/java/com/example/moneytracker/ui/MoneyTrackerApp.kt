@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -154,9 +155,9 @@ fun MoneyTrackerApp(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Money Tracker", fontWeight = FontWeight.Bold)
+                        Text("Family", fontWeight = FontWeight.Bold)
                         Text(
-                            "Your money, in focus",
+                            "Money and family, in focus",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -226,14 +227,20 @@ fun MoneyTrackerApp(
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = "Overview") },
-                    label = { Text("Overview") }
+                    icon = { Icon(Icons.Filled.Home, contentDescription = "Money") },
+                    label = { Text("Money") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.Filled.List, contentDescription = "Transactions") },
                     label = { Text("Transactions") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Filled.People, contentDescription = "Family") },
+                    label = { Text("Family") }
                 )
             }
         },
@@ -261,7 +268,7 @@ fun MoneyTrackerApp(
                         onShiftMonth = viewModel::shiftMonth,
                         onSetBudget = { showBudgetDialog = true }
                     )
-                } else {
+                } else if (selectedTab == 1) {
                     History(
                         state = state,
                         onEdit = {
@@ -270,6 +277,8 @@ fun MoneyTrackerApp(
                         },
                         onDelete = viewModel::delete
                     )
+                } else {
+                    FamilyScreen(session = session)
                 }
             }
         }

@@ -43,7 +43,7 @@ jobs:
       - name: Commit AAB to branch
         run: |
           AAB_OUT="app/build/outputs/bundle/playRelease/app-play-release.aab"
-          DEST="MoneyTracker-v1.4.aab"
+          DEST="MoneyTracker-v1.5.aab"
           cp "$AAB_OUT" "$DEST"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -51,6 +51,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No AAB changes to commit"
           else
-            git commit -m "Add Play AAB v1.4 [skip ci]"
+            git commit -m "Add Play AAB v1.5 [skip ci]"
             git push origin "HEAD:${{ github.ref_name }}"
           fi

@@ -88,6 +88,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun signOut() {
+        FamilySync.setSharing(getApplication(), false)
         FamilySync.stop()
         _user.value = null
         _offlineSkipped.value = false
