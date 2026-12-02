@@ -1,0 +1,63 @@
+# Play Store listing — copy/paste this into Play Console
+
+## App name (max 30 chars)
+```
+Money Tracker – Family Budget
+```
+
+## Short description (max 80 chars)
+```
+Track income and expenses together. One shared peso wallet for the family.
+```
+
+## Full description (max 4000 chars)
+```
+Money Tracker is a simple family budgeting app in Philippine pesos.
+
+ONE SHARED WALLET
+Sign in with Google, create a family, and share one wallet with your
+partner. You add coffee — it appears on her phone in seconds. Every
+transaction shows who added it.
+
+MADE FOR PESOS
+Amounts are stored exactly in centavos — no rounding surprises.
+
+FEATURES
+• Income and expense tracking with categories
+• Monthly dashboard: income, expenses, balance
+• Spending-by-category breakdown
+• Monthly budget with limit alerts
+• Full transaction history with search filters
+• Dark / Light / Auto themes
+• Works offline, syncs when back online
+• Backup export / import
+
+PRIVATE BY DESIGN
+Your data syncs only between your own family devices via your private
+cloud. No ads, no analytics, no data selling.
+
+Perfect for couples and families who want to see exactly where the
+money goes — together.
+```
+
+## Category
+```
+Finance
+```
+
+## Tags (pick in console)
+```
+Budget, Family, Expense Tracker
+```
+
+## Contact
+```
+Email: gret521x@gmail.com
+Privacy policy: https://gret521x-coder.github.io/MoneyTracker/privacy.html
+```
+
+## Graphics (in this folder + your phone)
+- `icon-512.png` → upload as App icon
+- `feature-1024x500.png` → upload as Feature graphic
+- Phone screenshots → take 2-4 on your own phone (open app, screenshot
+  the dashboard + transactions), upload as Phone screenshots
