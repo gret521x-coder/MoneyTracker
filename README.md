@@ -1,6 +1,9 @@
 # MoneyTracker
 
-Money Tracker is an Android app for tracking income and expenses in Philippine pesos. Amounts are stored as centavos (`Long`) in a Room database (`money_tracker.db`) so existing data from the uploaded `MoneyTracker-debug.apk` remains compatible.
+Family (package `com.example.moneytracker`) is an Android app for families:
+shared money tracking in Philippine pesos plus live member location sharing.
+Amounts are stored as centavos (`Long`) in a Room database (`money_tracker.db`)
+so existing data from the uploaded `MoneyTracker-debug.apk` remains compatible.
 
 ## What was recovered from the APK
 

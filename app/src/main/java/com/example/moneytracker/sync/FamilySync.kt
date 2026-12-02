@@ -6,6 +6,7 @@ import com.example.moneytracker.data.BudgetEntity
 import com.example.moneytracker.data.MoneyDatabase
 import com.example.moneytracker.data.MoneyDao
 import com.example.moneytracker.data.TransactionEntity
+import com.example.moneytracker.tracking.LocationShareService
 import com.google.firebase.auth.ktx.auth
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FieldValue
@@ -22,17 +23,26 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
+data class MemberLocation(
+    val uid: String = "",
+    val name: String = "",
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+    val updatedAt: Long = 0L
+)
+
 /**
  * Family cloud sync backed by Firebase (Auth + Firestore).
  *
  * - Local Room DB always works offline; sync runs when signed in + family joined.
- * - Last-write-wins by [TransactionEntity.updatedAt].
- * - Deletes made offline are queued and retried.
+ * - Money: last-write-wins by [TransactionEntity.updatedAt].
+ * - Members: live location docs at families/{code}/locations/{uid}.
  */
 object FamilySync {
     private const val PREFS = "family_sync"
     private const val KEY_FAMILY = "family_id"
     private const val KEY_OWNER = "owner_name"
+    private const val KEY_SHARING = "sharing_on"
     private const val KEY_KNOWN_TX = "known_tx_ids"
     private const val KEY_KNOWN_BUDGET = "known_budget_ids"
     private const val KEY_PENDING = "pending_deletes"
@@ -50,8 +60,22 @@ object FamilySync {
     private val _status = MutableStateFlow("Not syncing")
     val status: StateFlow<String> = _status.asStateFlow()
 
+    private val _sharingEnabled = MutableStateFlow(false)
+    val sharingEnabled: StateFlow<Boolean> = _sharingEnabled.asStateFlow()
+
+    private val _memberUids = MutableStateFlow<List<String>>(emptyList())
+    val memberUids: StateFlow<List<String>> = _memberUids.asStateFlow()
+
+    private val _memberNames = MutableStateFlow<Map<String, String>>(emptyMap())
+    val memberNames: StateFlow<Map<String, String>> = _memberNames.asStateFlow()
+
+    private val _memberLocations = MutableStateFlow<Map<String, MemberLocation>>(emptyMap())
+    val memberLocations: StateFlow<Map<String, MemberLocation>> = _memberLocations.asStateFlow()
+
     private var txListener: ListenerRegistration? = null
     private var budgetListener: ListenerRegistration? = null
+    private var familyListener: ListenerRegistration? = null
+    private var locationsListener: ListenerRegistration? = null
     private var firstTxSnapshot = true
     private var firstBudgetSnapshot = true
 
@@ -63,6 +87,7 @@ object FamilySync {
         dao = MoneyDatabase.get(application).moneyDao()
         configured = FirebaseStatus.isConfigured(application)
         _familyId.value = prefs().getString(KEY_FAMILY, null)
+        _sharingEnabled.value = prefs().getBoolean(KEY_SHARING, false)
         _status.value = if (configured) "Not syncing" else "Offline mode"
     }
 
@@ -81,11 +106,14 @@ object FamilySync {
         if (!configured) null else Firebase.auth.currentUser?.uid
     }.getOrNull()
 
-    private fun txCol() = Firebase.firestore.collection("families")
-        .document(_familyId.value!!).collection("transactions")
+    private fun familyDoc() = Firebase.firestore.collection("families")
+        .document(_familyId.value!!)
 
-    private fun budgetCol() = Firebase.firestore.collection("families")
-        .document(_familyId.value!!).collection("budgets")
+    private fun txCol() = familyDoc().collection("transactions")
+
+    private fun budgetCol() = familyDoc().collection("budgets")
+
+    private fun locationsCol() = familyDoc().collection("locations")
 
     private fun ready(): Boolean {
         if (!configured) return false
@@ -107,6 +135,7 @@ object FamilySync {
                     mapOf(
                         "code" to code,
                         "members" to listOf(uid),
+                        "memberNames" to mapOf(uid to ownerName()),
                         "createdAt" to System.currentTimeMillis(),
                         "createdBy" to uid
                     )
@@ -127,7 +156,12 @@ object FamilySync {
         val ref = Firebase.firestore.collection("families").document(normalized)
         val doc = ref.get().await()
         if (!doc.exists()) throw IllegalStateException("Code not found — check with your family")
-        ref.update("members", FieldValue.arrayUnion(uid)).await()
+        ref.update(
+            mapOf(
+                "members" to FieldValue.arrayUnion(uid),
+                "memberNames.$uid" to ownerName()
+            )
+        ).await()
         saveFamily(normalized)
         start()
         return normalized
@@ -139,6 +173,7 @@ object FamilySync {
     }
 
     fun leaveFamily() {
+        setSharing(app, false)
         stop()
         prefs().edit()
             .remove(KEY_FAMILY)
@@ -147,7 +182,43 @@ object FamilySync {
             .remove(KEY_PENDING)
             .apply()
         _familyId.value = null
+        _memberUids.value = emptyList()
+        _memberNames.value = emptyMap()
+        _memberLocations.value = emptyMap()
         setStatus("Not syncing")
+    }
+
+    // ---------- member location sharing ----------
+
+    fun setSharing(context: Context, on: Boolean) {
+        if (on && !ready()) {
+            prefs().edit().putBoolean(KEY_SHARING, false).apply()
+            _sharingEnabled.value = false
+            return
+        }
+        prefs().edit().putBoolean(KEY_SHARING, on).apply()
+        _sharingEnabled.value = on
+        if (on) {
+            LocationShareService.start(context.applicationContext)
+        } else {
+            LocationShareService.stop(context.applicationContext)
+        }
+    }
+
+    suspend fun publishLocation(lat: Double, lng: Double) {
+        if (!ready()) return
+        val uid = currentUid() ?: return
+        runCatching {
+            locationsCol().document(uid).set(
+                mapOf(
+                    "name" to ownerName(),
+                    "lat" to lat,
+                    "lng" to lng,
+                    "updatedAt" to System.currentTimeMillis()
+                ),
+                SetOptions.merge()
+            ).await()
+        }
     }
 
     // ---------- sync engine ----------
@@ -159,6 +230,8 @@ object FamilySync {
         firstBudgetSnapshot = true
         txListener?.remove()
         budgetListener?.remove()
+        familyListener?.remove()
+        locationsListener?.remove()
         txListener = txCol().addSnapshotListener { snap, err ->
             if (err != null) {
                 setStatus("Waiting for internet…")
@@ -219,13 +292,41 @@ object FamilySync {
                 }.onFailure { setStatus("Waiting for internet…") }
             }
         }
+        familyListener = familyDoc().addSnapshotListener { snap, _ ->
+            if (snap == null || !snap.exists()) return@addSnapshotListener
+            val data = snap.data ?: return@addSnapshotListener
+            val members = (data["members"] as? List<*>)
+                ?.mapNotNull { it as? String } ?: emptyList()
+            val names = (data["memberNames"] as? Map<*, *>)
+                ?.mapNotNull { (k, v) -> (k as? String)?.let { it to (v as? String ?: "") } }
+                ?.toMap() ?: emptyMap()
+            _memberUids.value = members
+            _memberNames.value = names
+        }
+        locationsListener = locationsCol().addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            _memberLocations.value = snap.documents.associate { d ->
+                val data = d.data ?: emptyMap()
+                d.id to MemberLocation(
+                    uid = d.id,
+                    name = data["name"] as? String ?: "",
+                    lat = (data["lat"] as? Number)?.toDouble() ?: 0.0,
+                    lng = (data["lng"] as? Number)?.toDouble() ?: 0.0,
+                    updatedAt = (data["updatedAt"] as? Number)?.toLong() ?: 0L
+                )
+            }
+        }
     }
 
     fun stop() {
         txListener?.remove()
         budgetListener?.remove()
+        familyListener?.remove()
+        locationsListener?.remove()
         txListener = null
         budgetListener = null
+        familyListener = null
+        locationsListener = null
     }
 
     // ----- transactions -----
