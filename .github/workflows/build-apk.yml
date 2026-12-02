@@ -7,6 +7,9 @@ on:
       - main
       - "arena/**"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -44,3 +47,17 @@ jobs:
           name: MoneyTracker-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Commit APK to branch
+        run: |
+          APK_OUT="app/build/outputs/apk/debug/app-debug.apk"
+          DEST="MoneyTracker-v1.1-debug.apk"
+          cp "$APK_OUT" "$DEST"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f "$DEST"
+          if git diff --cached --quiet; then
+            echo "No APK changes to commit"
+          else
+            git commit -m "Add built debug APK v1.1 [skip ci]"
+            git push origin "HEAD:${{ github.ref_name }}"
