@@ -12,7 +12,20 @@
           "package_name": "com.example.moneytracker"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "934040475800-cfaf30p1ut8sfdf8sm16stg5t0bpvhgs.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.moneytracker",
+            "certificate_hash": "1835e28c9f6a144c058819b7b766870c7be034e6"
+          }
+        },
+        {
+          "client_id": "934040475800-8ja1lsqaeomlbkn8log8hc8fsmkokd65.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDpYNV0JAZIt-2zEBIaMZfb00KadEbZkCU"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "934040475800-8ja1lsqaeomlbkn8log8hc8fsmkokd65.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
