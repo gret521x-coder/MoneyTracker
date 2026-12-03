@@ -32,6 +32,9 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
     // Lets the user keep using the app offline while Firebase setup
     // (Google provider) is still unfinished.
     private val _offlineSkipped = MutableStateFlow(false)
@@ -81,6 +84,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
             _busy.value = true
             _error.value = null
             runCatching { FamilySync.createFamily() }
+                .onSuccess { _notice.value = "Family created: $it — share the code!" }
                 .onFailure { _error.value = it.message ?: "Could not create family" }
             _busy.value = false
         }
@@ -91,6 +95,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
             _busy.value = true
             _error.value = null
             runCatching { FamilySync.joinFamily(code) }
+                .onSuccess { _notice.value = "Joined family $it ✓" }
                 .onFailure { _error.value = it.message ?: "Could not join family" }
             _busy.value = false
         }
@@ -123,5 +128,9 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
 
     fun clearError() {
         _error.value = null
+    }
+
+    fun clearNotice() {
+        _notice.value = null
     }
 }
