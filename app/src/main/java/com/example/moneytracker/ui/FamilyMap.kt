@@ -12,21 +12,15 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.animation.LinearInterpolator
 import android.widget.Toast
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -52,10 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -577,7 +567,7 @@ fun FamilyMap(
             },
             modifier = Modifier.fillMaxSize()
         )
-        // Member quick-jump strip + map style switcher + offline toggle.
+        // Map style switcher + offline toggle.
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
@@ -585,36 +575,6 @@ fun FamilyMap(
                 .fillMaxWidth()
                 .padding(12.dp)
         ) {
-            val sortedMembers = remember(locations, names) {
-                locations.entries.sortedBy { (uid, loc) ->
-                    (names[uid]?.takeIf { it.isNotBlank() } ?: loc.name).lowercase()
-                }
-            }
-            if (sortedMembers.isNotEmpty()) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(sortedMembers, key = { it.key }) { (uid, loc) ->
-                        val displayName = names[uid]?.takeIf { it.isNotBlank() }
-                            ?: loc.name.ifBlank { "Family" }
-                        MemberStripChip(
-                            name = displayName,
-                            photo = photos[uid],
-                            activity = loc.activity,
-                            speedMps = loc.speedMps,
-                            updatedAt = loc.updatedAt,
-                            onTap = {
-                                val map = mapRef ?: return@MemberStripChip
-                                map.post {
-                                    map.controller.setZoom(16.0)
-                                    map.controller.setCenter(GeoPoint(loc.lat, loc.lng))
-                                }
-                            }
-                        )
-                    }
-                }
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -761,87 +721,5 @@ internal fun timeAgo(updatedAt: Long): String {
         minutes < 1 -> "just now"
         minutes < 60 -> "$minutes min ago"
         else -> "${minutes / 60} h ago"
-    }
-}
-
-/** Live speed in km/h, or -1 when the GPS fix carries no speed. */
-private fun stripKmh(speedMps: Float): Int =
-    if (speedMps >= 0) (speedMps * 3.6f).roundToInt() else -1
-
-/**
- * Quick-jump member chip for the map strip: avatar + name + live
- * activity/speed. Tapping centers the map on that member.
- */
-@Composable
-private fun MemberStripChip(
-    name: String,
-    photo: Bitmap?,
-    activity: String,
-    speedMps: Float,
-    updatedAt: Long,
-    onTap: () -> Unit
-) {
-    val kmh = stripKmh(speedMps)
-    val fresh = System.currentTimeMillis() - updatedAt < 60_000L
-    val sub = when {
-        activity == "still" -> "🧍 Still"
-        activity.isNotBlank() && kmh >= 0 ->
-            activityEmoji(activity).trim() + " $kmh km/h"
-        activity.isNotBlank() -> activityEmoji(activity) + activityLabel(activity)
-        else -> if (fresh) "🟢 Live" else "\u2026"
-    }
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-        tonalElevation = 4.dp,
-        modifier = Modifier.clickable(onClick = onTap)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-        ) {
-            if (photo != null) {
-                Image(
-                    photo.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                )
-            } else {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .background(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            CircleShape
-                        )
-                ) {
-                    Text(
-                        name.trim().firstOrNull()?.uppercase() ?: "-",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-            }
-            Column {
-                Text(
-                    name,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-                Text(
-                    sub,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-        }
     }
 }

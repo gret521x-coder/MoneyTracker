@@ -51,6 +51,8 @@ FEATURES
 • Stay-alive: tracker auto-resumes on launch + reboot, name repair
 • Live presence: fresh pins/chips show a Live pill instead of "…"
 • Single-pin: drifty raw-GPS dot hides when your live pin is up
+• Relentless waker: zero-silence crazy wail + rapid beeps, seamless loops
+• Decluttered map: greeting + member strip removed
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

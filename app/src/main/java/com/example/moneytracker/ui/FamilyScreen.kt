@@ -308,34 +308,6 @@ fun FamilyScreen(session: SessionViewModel) {
                 }
             }
         }
-        val myName = (me?.displayName ?: memberNames[me?.uid] ?: "").substringBefore(" ")
-        val liveCount = locations.values.count {
-            System.currentTimeMillis() - it.updatedAt < 60_000L
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Avatar(
-                name = myName.ifBlank { "Me" },
-                photo = me?.uid?.let { photoBitmaps[it] },
-                sizeDp = 44
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Hi, ${myName.ifBlank { "there" }} 👋",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    if (memberUids.isEmpty()) "Set up your family to begin"
-                    else "🟢 $liveCount of ${memberUids.size} live",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
