@@ -29,8 +29,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +63,7 @@ import com.example.moneytracker.sync.FamilySync
 import com.example.moneytracker.sync.HistoryPoint
 import com.example.moneytracker.sync.MemberLocation
 import com.example.moneytracker.sync.Place
+import com.example.moneytracker.sync.SosAlert
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,6 +84,10 @@ fun FamilyScreen(session: SessionViewModel) {
     val places by FamilySync.places.collectAsState()
     val photos by FamilySync.photos.collectAsState()
     val me by session.user.collectAsState()
+    val activeSos by FamilySync.activeSos.collectAsState()
+    val scope = rememberCoroutineScope()
+    var showSosConfirm by remember { mutableStateOf(false) }
+    var sosBusy by remember { mutableStateOf(false) }
     var myLatLng by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places
 
@@ -120,6 +128,31 @@ fun FamilyScreen(session: SessionViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        val sos = activeSos
+        if (sos != null) {
+            SosBanner(
+                sos = sos,
+                onView = {
+                    focusUid = null
+                    focusPoint = MemberLocation(
+                        uid = sos.uid,
+                        name = sos.name,
+                        lat = sos.lat,
+                        lng = sos.lng,
+                        updatedAt = sos.at,
+                        battery = sos.battery
+                    )
+                    focusSeq++
+                },
+                onResolve = {
+                    scope.launch {
+                        if (!FamilySync.resolveSos(sos.id)) {
+                            Toast.makeText(context, "Resolve failed — check connection", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+        }
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -136,7 +169,10 @@ fun FamilyScreen(session: SessionViewModel) {
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
             FilterChip(
                 selected = subTab == 0,
                 onClick = { subTab = 0 },
@@ -152,6 +188,15 @@ fun FamilyScreen(session: SessionViewModel) {
                 onClick = { subTab = 2 },
                 label = { Text("Places (${places.size})") }
             )
+            Button(
+                onClick = { showSosConfirm = true },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) {
+                Text("🆘 SOS")
+            }
         }
 
         Box(
@@ -184,6 +229,44 @@ fun FamilyScreen(session: SessionViewModel) {
                 else -> PlacesPanel(places = places)
             }
         }
+    }
+    if (showSosConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!sosBusy) showSosConfirm = false },
+            title = { Text("Send SOS?") },
+            text = { Text("This alerts ALL family members with your current location. Only for real emergencies.") },
+            confirmButton = {
+                Button(
+                    enabled = !sosBusy,
+                    onClick = {
+                        scope.launch {
+                            sosBusy = true
+                            runCatching {
+                                val loc = LocationServices.getFusedLocationProviderClient(context)
+                                    .lastLocation.await()
+                                    ?: throw IllegalStateException("No location yet — turn sharing on first")
+                                val ok = FamilySync.sendSos(
+                                    loc.latitude, loc.longitude, FamilySync.deviceBattery(context)
+                                )
+                                if (!ok) throw IllegalStateException("Send failed — check connection & rules")
+                                Toast.makeText(context, "SOS sent to family", Toast.LENGTH_SHORT).show()
+                                showSosConfirm = false
+                            }.onFailure {
+                                Toast.makeText(context, it.message ?: "SOS failed", Toast.LENGTH_SHORT).show()
+                            }
+                            sosBusy = false
+                        }
+                    }
+                ) {
+                    Text(if (sosBusy) "Sending…" else "Send SOS")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSosConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 
@@ -533,6 +616,42 @@ private fun PlacesPanel(places: List<Place>) {
                     Text("＋ Add this place")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SosBanner(
+    sos: SosAlert,
+    onView: () -> Unit,
+    onResolve: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "🆘 SOS from ${sos.name.ifBlank { "Family" }}",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Text(
+                    "${timeAgo(sos.at)} · tap View to locate",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+            TextButton(onClick = onView) { Text("View") }
+            TextButton(onClick = onResolve) { Text("Resolve") }
         }
     }
 }
