@@ -40,6 +40,14 @@ fun PaydayDialog(
     var schedule by remember { mutableStateOf(current?.schedule ?: PaySchedule.SEMI_15_EOM) }
     var dayText by remember { mutableStateOf((current?.day ?: 15).toString()) }
     val day = dayText.toIntOrNull()?.takeIf { it in 1..28 }
+    var salaryText by remember {
+        mutableStateOf(
+            current?.salaryCentavos?.takeIf { it > 0 }?.let { c ->
+                if (c % 100 == 0L) (c / 100).toString()
+                else "${c / 100}.${(c % 100).toString().padStart(2, '0')}"
+            } ?: ""
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -73,13 +81,27 @@ fun PaydayDialog(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                OutlinedTextField(
+                    value = salaryText,
+                    onValueChange = { salaryText = it },
+                    label = { Text("Salary per payday — auto-added (blank = off)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
             }
         },
         confirmButton = {
             Button(
                 enabled = schedule != PaySchedule.MONTHLY || day != null,
                 onClick = {
-                    onSave(PaySettings(schedule, day ?: 15, LocalDate.now().toEpochDay()))
+                    onSave(
+                        PaySettings(
+                            schedule,
+                            day ?: 15,
+                            LocalDate.now().toEpochDay(),
+                            parseAmount(salaryText) ?: 0L
+                        )
+                    )
                 }
             ) {
                 Text("Save")

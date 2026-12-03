@@ -26,6 +26,15 @@ class FamilyRepository(app: Application) {
         FamilySync.pushTransaction(stamped.copy(id = rowId))
     }
 
+    /** Saves only if no local row has this remoteId. Returns false if skipped. */
+    suspend fun saveIfAbsent(transaction: TransactionEntity): Boolean {
+        if (transaction.remoteId.isNotBlank() && dao.getByRemoteId(transaction.remoteId) != null) {
+            return false
+        }
+        save(transaction)
+        return true
+    }
+
     suspend fun delete(transaction: TransactionEntity) {
         dao.deleteTransaction(transaction.id)
         FamilySync.pushDeleteTransaction(transaction.remoteId)

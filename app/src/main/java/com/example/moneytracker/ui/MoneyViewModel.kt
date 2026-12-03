@@ -5,7 +5,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.moneytracker.data.FamilyRepository
 import com.example.moneytracker.data.TransactionEntity
+import com.example.moneytracker.money.postDueRecurring
+import com.example.moneytracker.sync.FamilySync
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -29,6 +33,18 @@ const val TYPE_EXPENSE = "EXPENSE"
 class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = FamilyRepository(application)
     private val selectedMonth = MutableStateFlow(YearMonth.now())
+
+    init {
+        // Recurring engine: post due salary/bills now, and re-check whenever
+        // the shared bills list changes (cold start often has an empty cache).
+        viewModelScope.launch {
+            runCatching { postDueRecurring(getApplication(), repository) }
+            FamilySync.bills
+                .map { list -> list.map { it.id to it.lastPaidMonth to it.autoPay } }
+                .distinctUntilChanged()
+                .collect { runCatching { postDueRecurring(getApplication(), repository) } }
+        }
+    }
 
     val state: StateFlow<MoneyUiState> = combine(
         repository.transactions,
