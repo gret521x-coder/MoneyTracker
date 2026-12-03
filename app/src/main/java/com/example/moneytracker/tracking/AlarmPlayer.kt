@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
@@ -89,9 +90,22 @@ object AlarmPlayer {
                 0
             )
             val res = if (sound == "beeps") R.raw.wakeup_beeps else R.raw.wakeup_siren
-            val mp = MediaPlayer.create(appCtx, res)
-                ?: throw IllegalStateException("no player")
+            // Manual setup (not MediaPlayer.create): the siren MUST play on the
+            // ALARM stream, otherwise the max-volume ramp targets the wrong
+            // stream and silent mode / DND would mute the wake-up.
+            val mp = MediaPlayer()
+            val afd = appCtx.resources.openRawResourceFd(res)
+                ?: throw IllegalStateException("no sound")
+            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            afd.close()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
             mp.isLooping = true
+            mp.prepare()
             mp.setVolume(0.8f, 0.8f)
             mp.start()
             player = mp

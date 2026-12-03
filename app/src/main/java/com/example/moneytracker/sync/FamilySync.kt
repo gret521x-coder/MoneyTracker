@@ -17,6 +17,7 @@ import com.example.moneytracker.tracking.ActivityReceiver
 import com.example.moneytracker.tracking.LocationShareService
 import com.google.firebase.auth.ktx.auth
 import com.google.firebase.firestore.DocumentChange
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
@@ -877,6 +878,20 @@ object FamilySync {
         if (_incomingAlarm.value?.id == id) _incomingAlarm.value = null
     }
 
+    /** Fire-and-forget prune of docs older than [days] (cap 50 per pass). */
+    private fun pruneOldDocs(docs: List<DocumentSnapshot>, days: Int) {
+        val cutoff = System.currentTimeMillis() - days * 24 * 3600_000L
+        val stale = docs.filter {
+            ((it.data?.get("at") as? Number)?.toLong() ?: 0L) < cutoff
+        }
+        if (stale.isEmpty()) return
+        runCatching {
+            val batch = Firebase.firestore.batch()
+            stale.take(50).forEach { batch.delete(it.reference) }
+            batch.commit()
+        }
+    }
+
     // ---------- profile photos ----------
 
     suspend fun setMyPhoto(base64: String): Boolean {
@@ -1044,8 +1059,10 @@ object FamilySync {
                 if (b64.isNullOrEmpty()) null else d.id to b64
             }.toMap()
         }
-        arrivalsListener = arrivalsCol().addSnapshotListener { snap, _ ->
+        arrivalsListener = arrivalsCol().orderBy("at", Query.Direction.DESCENDING).limit(100)
+            .addSnapshotListener { snap, _ ->
             if (snap == null) return@addSnapshotListener
+            pruneOldDocs(snap.documents, 7)
             val lastSeen = prefs().getLong(KEY_LAST_ARR, 0L)
             var maxAt = lastSeen
             val me = currentUid()
@@ -1069,8 +1086,9 @@ object FamilySync {
             }
             fresh.take(3).forEach { (name, place, kind) -> showArrivalNotification(name, place, kind) }
         }
-        sosListener = sosCol().orderBy("at", Query.Direction.DESCENDING).limit(1)
+        sosListener = sosCol().orderBy("at", Query.Direction.DESCENDING).limit(20)
             .addSnapshotListener { snap, _ ->
+                if (snap != null) pruneOldDocs(snap.documents, 2)
                 val d = snap?.documents?.firstOrNull()
                 val data = d?.data
                 val at = (data?.get("at") as? Number)?.toLong() ?: 0L
@@ -1098,9 +1116,10 @@ object FamilySync {
                     )
                 }
             }
-        batteryListener = batteryCol().orderBy("at", Query.Direction.DESCENDING).limit(20)
+        batteryListener = batteryCol().orderBy("at", Query.Direction.DESCENDING).limit(100)
             .addSnapshotListener { snap, _ ->
                 if (snap == null) return@addSnapshotListener
+                pruneOldDocs(snap.documents, 7)
                 val lastSeen = prefs().getLong(KEY_LAST_BATT, 0L)
                 var maxAt = lastSeen
                 val me = currentUid()
@@ -1238,6 +1257,7 @@ object FamilySync {
         alarmsListener = alarmsCol().whereEqualTo("toUid", meUid).limit(10)
             .addSnapshotListener { snap, _ ->
                 if (snap == null) return@addSnapshotListener
+                pruneOldDocs(snap.documents, 1)
                 val now = System.currentTimeMillis()
                 val best = snap.documents.mapNotNull { d ->
                     val data = d.data ?: return@mapNotNull null
