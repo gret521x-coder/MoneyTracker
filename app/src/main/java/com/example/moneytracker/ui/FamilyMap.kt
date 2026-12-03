@@ -298,6 +298,7 @@ fun FamilyMap(
     focusSeq: Int,
     photos: Map<String, Bitmap> = emptyMap(),
     selfPhoto: Bitmap? = null,
+    myUid: String? = null,
     dayTrails: Map<String, List<GeoPoint>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
@@ -500,6 +501,18 @@ fun FamilyMap(
                             overlay.setPersonIcon(icon)
                             overlay.setDirectionIcon(icon)
                         }
+                    }
+                }
+                // Single-pin rule: when my own shared pin is live, hide the
+                // raw-GPS dot (it drifts indoors and double-faces confuse).
+                // Offline / stale / signed-out: the dot still shows position.
+                runCatching {
+                    val overlay = map.overlays.filterIsInstance<MyLocationNewOverlay>().firstOrNull()
+                    if (overlay != null) {
+                        val selfLoc = myUid?.let { locations[it] }
+                        val selfFresh = selfLoc != null &&
+                            System.currentTimeMillis() - selfLoc.updatedAt < 120_000L
+                        overlay.isEnabled = !selfFresh
                     }
                 }
                 map.overlays.removeAll { it is Marker || it is Polyline }

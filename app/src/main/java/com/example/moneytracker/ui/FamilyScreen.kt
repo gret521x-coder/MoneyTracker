@@ -352,6 +352,7 @@ fun FamilyScreen(session: SessionViewModel) {
                 focusSeq = focusSeq,
                 photos = photoBitmaps,
                 selfPhoto = me?.uid?.let { photoBitmaps[it] },
+                myUid = me?.uid,
                 dayTrails = dayTrails,
                 modifier = Modifier.fillMaxSize()
                 )
