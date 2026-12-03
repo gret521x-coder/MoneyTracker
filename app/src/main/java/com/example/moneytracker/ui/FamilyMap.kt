@@ -302,7 +302,7 @@ fun FamilyMap(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val systemDark = isSystemInDarkTheme()
     var mapRef by remember { mutableStateOf<MapView?>(null) }
-    var fitted by remember { mutableStateOf(false) }
+    var fittedUids by remember { mutableStateOf(emptySet<String>()) }
     var style by remember { mutableStateOf(loadMapStyle(context, systemDark)) }
     var appliedStyle by remember { mutableStateOf<MapStyle?>(null) }
     var lastFocusSeq by remember { mutableIntStateOf(focusSeq) }
@@ -526,7 +526,10 @@ fun FamilyMap(
                     val badge = badgePin(uid, loc)
                     val marker = Marker(map).apply {
                         title = names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
-                        snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)} · ${timeAgo(loc.updatedAt)}$battery"
+                        val winSpeed = if (loc.speedMps >= 0 && loc.activity != "still") {
+                            " ${(loc.speedMps * 3.6f).roundToInt()} km/h"
+                        } else ""
+                        snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)}$winSpeed · ${timeAgo(loc.updatedAt)}$battery"
                         if (badge != null) {
                             icon = badge
                         }
@@ -566,9 +569,14 @@ fun FamilyMap(
                             map.controller.setCenter(GeoPoint(target.lat, target.lng))
                         }
                     }
-                } else if (!fitted && points.isNotEmpty()) {
-                    fitted = true
-                    map.post { fitAll(map, points) }
+                } else if (points.isNotEmpty()) {
+                    // Re-fit when the member SET changes (late joiners land
+                    // on-screen); position updates never yank the camera.
+                    val uids = locations.keys.toSet()
+                    if (uids != fittedUids) {
+                        fittedUids = uids
+                        map.post { fitAll(map, points) }
+                    }
                 }
             },
             modifier = Modifier.fillMaxSize()

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.stickyHeader
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -597,8 +598,13 @@ private fun MembersList(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item {
-            Column {
+        stickyHeader {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(bottom = 4.dp)
+            ) {
                 Text(
                     "Check in with one tap:",
                     style = MaterialTheme.typography.bodySmall,
@@ -679,7 +685,7 @@ private fun MemberRow(
                     Spacer(Modifier.height(2.dp))
                     val live = System.currentTimeMillis() - location.updatedAt < 60_000L
                     val speedKmh = if (location.speedMps >= 0) (location.speedMps * 3.6f).roundToInt() else -1
-                    val speedBit = if (speedKmh >= 0 && location.activity != "still" && location.activity.isNotBlank()) {
+                    val speedBit = if (speedKmh >= 0 && location.activity != "still") {
                         " · $speedKmh km/h"
                     } else ""
                     val statusLine = if (live) {

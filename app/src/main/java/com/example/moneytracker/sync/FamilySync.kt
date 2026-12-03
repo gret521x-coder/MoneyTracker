@@ -27,6 +27,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.ktx.Firebase
+import android.os.SystemClock
 import com.google.android.gms.location.ActivityRecognition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -379,10 +380,7 @@ object FamilySync {
         val appContext = context.applicationContext
         if (on) {
             LocationShareService.start(appContext)
-            runCatching {
-                ActivityRecognition.getClient(appContext)
-                    .requestActivityUpdates(30_000L, activityPendingIntent(appContext))
-            }
+            ensureActivityUpdates(appContext)
         } else {
             LocationShareService.stop(appContext)
             runCatching {
@@ -408,7 +406,30 @@ object FamilySync {
         ) == PackageManager.PERMISSION_GRANTED
         if (!fine && !coarse) return
         LocationShareService.start(context.applicationContext)
+        ensureActivityUpdates(context.applicationContext)
     }
+
+    /**
+     * (Re)arms activity detection. Must run on every service (re)start — not
+     * just toggle-on — because reboot / update / process death clears the
+     * request while sharing still says ON.
+     */
+    fun ensureActivityUpdates(context: Context) {
+        runCatching {
+            ActivityRecognition.getClient(context.applicationContext)
+                .requestActivityUpdates(30_000L, activityPendingIntent(context))
+        }
+    }
+
+    /** Heartbeat of the last activity result; the GPS fallback covers silence. */
+    private var lastArAt = 0L
+
+    fun noteActivityResult() {
+        lastArAt = SystemClock.elapsedRealtime()
+    }
+
+    fun isActivitySilent(): Boolean =
+        SystemClock.elapsedRealtime() - lastArAt > 120_000L
 
     private val _moving = MutableStateFlow(false)
     val moving: StateFlow<Boolean> = _moving.asStateFlow()
@@ -440,21 +461,26 @@ object FamilySync {
 
     private var lastActivityName = ""
 
-    suspend fun publishLocation(lat: Double, lng: Double, battery: Int = -1, speedMps: Float = -1f) {
+    suspend fun publishLocation(
+        lat: Double,
+        lng: Double,
+        battery: Int = -1,
+        speedMps: Float = -1f,
+        activityOverride: String? = null
+    ) {
         if (!ready()) return
         val uid = currentUid() ?: return
         runCatching {
-            locationsCol().document(uid).set(
-                mapOf(
-                    "name" to ownerName(),
-                    "lat" to lat,
-                    "lng" to lng,
-                    "battery" to battery,
-                    "speed" to speedMps,
-                    "updatedAt" to System.currentTimeMillis()
-                ),
-                SetOptions.merge()
-            ).await()
+            val data = mutableMapOf<String, Any>(
+                "name" to ownerName(),
+                "lat" to lat,
+                "lng" to lng,
+                "battery" to battery,
+                "speed" to speedMps,
+                "updatedAt" to System.currentTimeMillis()
+            )
+            if (activityOverride != null) data["activity"] = activityOverride
+            locationsCol().document(uid).set(data, SetOptions.merge()).await()
         }
         writeHistoryPoint(uid, lat, lng, battery)
     }

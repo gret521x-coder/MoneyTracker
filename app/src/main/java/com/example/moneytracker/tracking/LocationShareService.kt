@@ -34,6 +34,8 @@ import kotlinx.coroutines.launch
  * Two tracking profiles, switched automatically by motion state:
  * - ECO (still): every 2 min / 50 m, balanced power.
  * - LIVE (driving/walking/…): every ~15 s / 10 m, high accuracy.
+ * GPS speed/activity fallback keeps motion + Driving visible when activity
+ * recognition is silent (denied / slow / dead).
  */
 class LocationShareService : Service() {
 
@@ -64,13 +66,51 @@ class LocationShareService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private data class Fix(val lat: Double, val lng: Double, val time: Long)
+    private var lastFix: Fix? = null
+
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val loc = result.lastLocation ?: return
             scope.launch {
                 val battery = FamilySync.deviceBattery(this@LocationShareService)
-                val speed = if (loc.hasSpeed()) loc.speed else -1f
-                FamilySync.publishLocation(loc.latitude, loc.longitude, battery, speed)
+                var speed = if (loc.hasSpeed()) loc.speed else -1f
+                if (speed < 0) {
+                    // Fix carries no speed (common on balanced-power fixes):
+                    // derive it from the previous fix.
+                    val prev = lastFix
+                    if (prev != null) {
+                        val dt = (loc.time - prev.time) / 1000f
+                        if (dt in 2f..300f) {
+                            val r = FloatArray(1)
+                            Location.distanceBetween(
+                                prev.lat, prev.lng, loc.latitude, loc.longitude, r
+                            )
+                            val computed = r[0] / dt
+                            if (computed in 0f..90f) speed = computed
+                        }
+                    }
+                }
+                lastFix = Fix(loc.latitude, loc.longitude, loc.time)
+                // GPS fallback when activity recognition is silent: infer
+                // motion from speed so Driving still shows.
+                val inferred: String? = if (FamilySync.isActivitySilent()) {
+                    val kmh = speed * 3.6f
+                    when {
+                        speed < 0 -> null
+                        kmh >= 8 -> "driving"
+                        kmh >= 3 -> "walking"
+                        else -> "still"
+                    }
+                } else null
+                val svc = this@LocationShareService
+                if (speed >= 0 && speed * 3.6f >= 8) {
+                    // Fast GPS movement always deserves LIVE tracking.
+                    FamilySync.setMoving(svc, true)
+                } else if (inferred != null) {
+                    FamilySync.setMoving(svc, inferred != "still")
+                }
+                FamilySync.publishLocation(loc.latitude, loc.longitude, battery, speed, inferred)
                 checkArrivals(loc.latitude, loc.longitude)
                 checkBatteryAlert(battery)
             }
