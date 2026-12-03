@@ -44,6 +44,7 @@ FEATURES
 • AI Budget Buddy: offline insights + Gemini chat (your own free key)
 • Payday-aware insights for salary cutoffs (BPO-friendly)
 • Join fixes: sharing nudge, code hint, membership self-heal
+• Alarm Shield: silently block incoming wake-ups (arms-race approved)
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

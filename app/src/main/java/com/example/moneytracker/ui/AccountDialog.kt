@@ -68,6 +68,7 @@ fun AccountDialog(
 
     val photos by FamilySync.photos.collectAsState()
     val sharing by FamilySync.sharingEnabled.collectAsState()
+    var shield by remember { mutableStateOf(FamilySync.isShieldOn()) }
     val myPhotoBmp = remember(photos) {
         runCatching {
             val uid = user?.uid ?: return@runCatching null
@@ -256,6 +257,24 @@ fun AccountDialog(
                                 }
                                 permissionLauncher.launch(perms.toTypedArray())
                             }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Alarm Shield", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Silently block incoming wake-up alarms on this phone.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = shield,
+                        onCheckedChange = { on ->
+                            shield = on
+                            FamilySync.setShieldOn(on)
                         }
                     )
                 }
