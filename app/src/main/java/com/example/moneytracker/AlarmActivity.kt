@@ -40,7 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.moneytracker.tracking.AlarmPlayer
 
-/** Full-screen wake-up alarm. Only a correct answer stops the siren. */
+/**
+ * Full-screen wake-up alarm. A correct answer stops the siren — unless it
+ * was solved suspiciously fast (under 30s), in which case: prank round.
+ */
 class AlarmActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,15 +79,25 @@ private fun AlarmScreen(fromName: String, onDismiss: () -> Unit) {
     var answerText by remember { mutableStateOf("") }
     var attempts by remember { mutableIntStateOf(0) }
     var wrong by remember { mutableStateOf(false) }
+    var pranked by remember { mutableStateOf(false) }
+    val startTime = remember { System.currentTimeMillis() }
 
     fun check() {
         val given = answerText.trim().toIntOrNull()
         if (given != null && given == problem.answer) {
-            onDismiss()
+            if (!pranked && System.currentTimeMillis() - startTime < 30_000L) {
+                // Solved too fast — no dismissal, bonus round instead. 😈
+                pranked = true
+                wrong = false
+                problem = generateMediumProblem()
+                answerText = ""
+            } else {
+                onDismiss()
+            }
         } else {
             attempts++
             wrong = true
-            problem = generateEasyProblem()
+            problem = if (pranked) generateMediumProblem() else generateEasyProblem()
             answerText = ""
         }
     }
@@ -125,12 +138,23 @@ private fun AlarmScreen(fromName: String, onDismiss: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(24.dp)
                 ) {
-                    Text(
-                        "Solve to stop the alarm:",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFFB3261E)
-                    )
-                    Spacer(Modifier.height(8.dp))
+                    if (pranked) {
+                        Text(
+                            "Since you answered it quickly… here's another question 😈",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFB3261E),
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    } else {
+                        Text(
+                            "Solve to stop the alarm:",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color(0xFFB3261E)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Text(
                         "${problem.text} = ?",
                         fontSize = 40.sp,
