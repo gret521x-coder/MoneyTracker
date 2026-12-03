@@ -1214,6 +1214,7 @@ private fun History(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterMenu(
     selectedType: String?,
@@ -1357,6 +1358,7 @@ private fun TransactionRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TransactionDialog(
     existing: TransactionEntity?,
