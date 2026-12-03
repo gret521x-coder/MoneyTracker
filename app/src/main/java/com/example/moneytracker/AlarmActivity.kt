@@ -57,6 +57,10 @@ class AlarmActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
+        // Flashbang: max brightness + keep the screen on while the alarm shows.
+        // Window-scoped only — the system setting is untouched and auto-restores.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.apply { screenBrightness = 1.0f }
         val from = intent.getStringExtra("from") ?: "Family"
         val id = intent.getStringExtra("id") ?: ""
         setContent {
