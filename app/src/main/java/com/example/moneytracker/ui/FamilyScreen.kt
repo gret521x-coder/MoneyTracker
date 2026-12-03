@@ -8,6 +8,7 @@ import android.location.Geocoder
 import android.location.Location
 import android.net.Uri
 import android.util.Base64
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -78,6 +79,7 @@ fun FamilyScreen(session: SessionViewModel) {
     val locations by FamilySync.memberLocations.collectAsState()
     val places by FamilySync.places.collectAsState()
     val photos by FamilySync.photos.collectAsState()
+    val me by session.user.collectAsState()
     var myLatLng by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places
 
@@ -129,6 +131,7 @@ fun FamilyScreen(session: SessionViewModel) {
                 focus = focusPoint ?: focusUid?.let { locations[it] },
                 focusSeq = focusSeq,
                 photos = photoBitmaps,
+                selfPhoto = me?.uid?.let { photoBitmaps[it] },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -446,7 +449,10 @@ private fun PlacesPanel(places: List<Place>) {
                     IconButton(
                         onClick = {
                             scope.launch {
-                                runCatching { FamilySync.deletePlace(place.id) }
+                                val ok = FamilySync.deletePlace(place.id)
+                                if (!ok) {
+                                    Toast.makeText(context, "Delete failed \u2014 check connection & rules", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     ) {
@@ -503,7 +509,8 @@ private fun PlacesPanel(places: List<Place>) {
                                             val loc = LocationServices.getFusedLocationProviderClient(context)
                                                 .lastLocation.await()
                                                 ?: throw IllegalStateException("No location yet — turn sharing on first")
-                                            FamilySync.addPlace(name.trim(), loc.latitude, loc.longitude, radius)
+                                            val saved = FamilySync.addPlace(name.trim(), loc.latitude, loc.longitude, radius)
+                                            if (!saved) throw IllegalStateException("Save failed \u2014 publish the new Firestore rules?")
                                             name = ""
                                             showForm = false
                                         }.onFailure { message = it.message }
