@@ -64,13 +64,37 @@ object UpdateChecker {
         }
     }
 
+    /** APK cache path for a version, shared by download + reuse checks. */
+    fun apkFileFor(context: Context, versionName: String): File {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        return File(dir, "MoneyTracker-$versionName.apk")
+    }
+
+    /** Returns the already-downloaded APK for this version, if any. */
+    fun cachedApk(context: Context, versionName: String): File? {
+        val file = apkFileFor(context, versionName)
+        return if (file.exists() && file.length() > 0) file else null
+    }
+
+    private const val PREFS = "silent_update"
+
+    /** True once the installer was auto-opened for this version. */
+    fun wasInstallPrompted(context: Context, versionName: String): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("install_prompted_$versionName", false)
+
+    fun markInstallPrompted(context: Context, versionName: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("install_prompted_$versionName", true)
+            .apply()
+    }
+
     suspend fun downloadApk(
         context: Context,
         update: UpdateInfo,
         onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val file = File(dir, "MoneyTracker-${update.versionName}.apk")
+        val file = apkFileFor(context, update.versionName)
         val connection = (URL(update.apkUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             setRequestProperty("User-Agent", "MoneyTracker-Android")
