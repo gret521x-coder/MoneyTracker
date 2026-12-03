@@ -55,7 +55,20 @@ jobs:
       - name: Build debug APK (github flavor)
         env:
           CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }}
-        run: gradle assembleGithubDebug --stacktrace
+        run: |
+          gradle assembleGithubDebug --stacktrace 2>&1 | tee build-output.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: Commit build errors on failure
+        if: failure()
+        run: |
+          grep -aE "error:|e: .*\.kt|FAILED|What went wrong|Execution failed|Caused by" build-output.log | head -60 > build-errors.txt || true
+          test -s build-errors.txt || echo "(no error lines captured)" > build-errors.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f build-errors.txt
+          git commit -m "Capture build errors [skip ci]" || exit 0
+          git push origin "HEAD:${{ github.ref_name }}"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
