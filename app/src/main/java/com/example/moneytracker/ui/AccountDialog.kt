@@ -69,6 +69,7 @@ fun AccountDialog(
     val photos by FamilySync.photos.collectAsState()
     val sharing by FamilySync.sharingEnabled.collectAsState()
     var shield by remember { mutableStateOf(FamilySync.isShieldOn()) }
+    var eater by remember { mutableStateOf(FamilySync.isEaterOn()) }
     val myPhotoBmp = remember(photos) {
         runCatching {
             val uid = user?.uid ?: return@runCatching null
@@ -275,6 +276,24 @@ fun AccountDialog(
                         onCheckedChange = { on ->
                             shield = on
                             FamilySync.setShieldOn(on)
+                        }
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Eater of Dreams mode", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "For a dedicated waker tablet: dual-stream max blast + voice shouts. No mercy.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = eater,
+                        onCheckedChange = { on ->
+                            eater = on
+                            FamilySync.setEaterOn(on)
                         }
                     )
                 }
