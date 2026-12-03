@@ -754,7 +754,7 @@ private fun MemberStripChip(
 ) {
     val kmh = stripKmh(speedMps)
     val sub = when {
-        activity == "still" -> "\U0001F9CD Still"
+        activity == "still" -> "🧍 Still"
         activity.isNotBlank() && kmh >= 0 ->
             activityEmoji(activity).trim() + " $kmh km/h"
         activity.isNotBlank() -> activityEmoji(activity) + activityLabel(activity)
