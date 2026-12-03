@@ -91,7 +91,8 @@ fun AccountDialog(
                 val small = Bitmap.createScaledBitmap(cropped, 128, 128, true)
                 val out = ByteArrayOutputStream()
                 small.compress(Bitmap.CompressFormat.JPEG, 70, out)
-                FamilySync.setMyPhoto(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+                val ok = FamilySync.setMyPhoto(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+                if (!ok) throw IllegalStateException("Upload failed \u2014 publish the new Firestore rules?")
                 message = "Photo updated \u2713"
             }.onFailure { message = "Photo failed: ${it.message}" }
         }

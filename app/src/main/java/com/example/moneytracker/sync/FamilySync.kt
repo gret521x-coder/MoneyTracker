@@ -352,9 +352,9 @@ object FamilySync {
 
     // ---------- saved places ----------
 
-    suspend fun addPlace(name: String, lat: Double, lng: Double, radius: Int) {
-        if (!ready()) return
-        runCatching {
+    suspend fun addPlace(name: String, lat: Double, lng: Double, radius: Int): Boolean {
+        if (!ready()) return false
+        return runCatching {
             placesCol().add(
                 mapOf(
                     "name" to name,
@@ -365,12 +365,12 @@ object FamilySync {
                     "at" to System.currentTimeMillis()
                 )
             ).await()
-        }
+        }.isSuccess
     }
 
-    suspend fun deletePlace(id: String) {
-        if (!ready()) return
-        runCatching { placesCol().document(id).delete().await() }
+    suspend fun deletePlace(id: String): Boolean {
+        if (!ready()) return false
+        return runCatching { placesCol().document(id).delete().await() }.isSuccess
     }
 
     // ---------- arrival alerts ----------
@@ -420,12 +420,12 @@ object FamilySync {
 
     // ---------- profile photos ----------
 
-    suspend fun setMyPhoto(base64: String) {
-        if (!ready()) return
-        val uid = currentUid() ?: return
-        runCatching {
+    suspend fun setMyPhoto(base64: String): Boolean {
+        if (!ready()) return false
+        val uid = currentUid() ?: return false
+        return runCatching {
             photosCol().document(uid).set(mapOf("photo" to base64)).await()
-        }
+        }.isSuccess
     }
 
     // ---------- history ----------

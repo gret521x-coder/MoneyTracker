@@ -175,8 +175,8 @@ private val trailColors = listOf(
 private fun trailColorFor(uid: String): Int =
     trailColors[(uid.hashCode() and Int.MAX_VALUE) % trailColors.size]
 
-/** Circular white-bordered pin drawable from a square photo bitmap. */
-private fun circlePinDrawable(context: Context, bmp: Bitmap): Drawable {
+/** Circular white-bordered pin bitmap from a square photo bitmap. */
+private fun circlePinBitmap(context: Context, bmp: Bitmap): Bitmap {
     val density = context.resources.displayMetrics.density
     val size = (56 * density).toInt().coerceAtLeast(1)
     val border = 3 * density
@@ -188,8 +188,12 @@ private fun circlePinDrawable(context: Context, bmp: Bitmap): Drawable {
     canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
     paint.shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     canvas.drawCircle(size / 2f, size / 2f, size / 2f - border, paint)
-    return BitmapDrawable(context.resources, out)
+    return out
 }
+
+/** Circular white-bordered pin drawable from a square photo bitmap. */
+private fun circlePinDrawable(context: Context, bmp: Bitmap): Drawable =
+    BitmapDrawable(context.resources, circlePinBitmap(context, bmp))
 
 /**
  * Interactive family map (free basemaps — no API key).
@@ -206,6 +210,7 @@ fun FamilyMap(
     focus: MemberLocation?,
     focusSeq: Int,
     photos: Map<String, Bitmap> = emptyMap(),
+    selfPhoto: Bitmap? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -229,6 +234,7 @@ fun FamilyMap(
     val shownPos = remember { mutableMapOf<String, GeoPoint>() }
     val animators = remember { mutableMapOf<String, ValueAnimator>() }
     val pinDrawables = remember { mutableMapOf<String, Pair<Bitmap, Drawable>>() }
+    var lastSelfPhoto by remember { mutableStateOf<Bitmap?>(null) }
 
     fun fitAll(map: MapView, points: List<GeoPoint>) {
         if (points.isEmpty()) return
@@ -391,6 +397,19 @@ fun FamilyMap(
                     map.setTileSource(sourceFor(style))
                 }
                 map.setUseDataConnection(!offlineMode)
+                // Wear my profile photo on the my-location arrow instead of the white arrow.
+                val mine = selfPhoto
+                if (mine != null && mine !== lastSelfPhoto) {
+                    lastSelfPhoto = mine
+                    runCatching {
+                        val overlay = map.overlays.filterIsInstance<MyLocationNewOverlay>().firstOrNull()
+                        if (overlay != null) {
+                            val icon = circlePinBitmap(context, mine)
+                            overlay.setPersonIcon(icon)
+                            overlay.setDirectionIcon(icon)
+                        }
+                    }
+                }
                 map.overlays.removeAll { it is Marker || it is Polyline }
                 val points = mutableListOf<GeoPoint>()
                 for ((uid, loc) in locations) {
