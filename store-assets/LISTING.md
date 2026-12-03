@@ -67,6 +67,7 @@ FEATURES
 • Eater of Dreams mode: dual-stream max blast + voice shouts for waker tablets
 • Money glow-up: budget bar in hero, slim payday banner, 2-line rows, totals, quick amounts
 • Mockup Money UI: bank-card balance, quick actions, grouped expense list, emoji icons, family bar removed
+• Income entries skip the category picker (auto-saved as Salary)
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
