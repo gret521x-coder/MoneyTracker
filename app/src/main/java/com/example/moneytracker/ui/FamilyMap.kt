@@ -234,18 +234,42 @@ private fun circlePoints(center: GeoPoint, radiusM: Double): List<GeoPoint> {
 private const val CLUSTER_M = 40.0
 
 /**
- * Groups member uids whose positions ALL lie within [CLUSTER_M] of each
- * other (complete linkage — no daisy chains across town).
+ * Groups member uids into "together" pins. Two rules, in order:
+ * 1. Same place: 2+ members inside one saved place circle fuse, no matter
+ *    how far GPS scatter pushes their pins apart (one household = one pin).
+ * 2. Close together: the rest fuse when ALL lie within [CLUSTER_M] of each
+ *    other (complete linkage — no daisy chains across town).
  */
-private fun clusterUids(points: Map<String, GeoPoint>): List<List<String>> {
+private fun clusterUids(
+    points: Map<String, GeoPoint>,
+    places: List<Place> = emptyList()
+): List<List<String>> {
     val clusters = mutableListOf<MutableList<String>>()
+    val grouped = mutableSetOf<String>()
+    for (place in places) {
+        if (place.radius <= 0) continue
+        val center = GeoPoint(place.lat, place.lng)
+        val inside = points.keys.filter { uid ->
+            uid !in grouped &&
+                (points[uid]?.distanceToAsDouble(center)?.let { it <= place.radius } == true)
+        }
+        if (inside.size >= 2) {
+            clusters.add(inside.toMutableList())
+            grouped += inside
+        }
+    }
     for ((uid, pt) in points) {
+        if (uid in grouped) continue
         val target = clusters.firstOrNull { c ->
             c.all { member ->
                 points[member]?.distanceToAsDouble(pt)?.let { it <= CLUSTER_M } == true
             }
         }
-        if (target != null) target.add(uid) else clusters.add(mutableListOf(uid))
+        if (target != null) {
+            target.add(uid)
+        } else {
+            clusters.add(mutableListOf(uid))
+        }
     }
     return clusters
 }
@@ -577,7 +601,14 @@ fun FamilyMap(
         else displayNames.take(2).joinToString(", ") + " +${displayNames.size - 2}"
         val acts = members.map { it.second.activity }.distinct()
         val freshest = members.maxOf { it.second.updatedAt }
-        val snippet = if (acts.size == 1) {
+        val atPlace = places.firstOrNull { p ->
+            p.radius > 0 && members.all { (_, loc) ->
+                GeoPoint(loc.lat, loc.lng).distanceToAsDouble(GeoPoint(p.lat, p.lng)) <= p.radius
+            }
+        }?.name?.takeIf { it.isNotBlank() }
+        val snippet = if (atPlace != null) {
+            "👥 ${members.size} at $atPlace · ${timeAgo(freshest)}"
+        } else if (acts.size == 1) {
             "${activityEmoji(acts[0])}${activityLabel(acts[0])} · ${timeAgo(freshest)}"
         } else {
             "👥 ${members.size} together · ${timeAgo(freshest)}"
@@ -771,8 +802,8 @@ fun FamilyMap(
                         while (trail.size > TRAIL_MAX_POINTS) trail.removeAt(0)
                     }
                 }
-                // Member pins, fused into "together" pins when close.
-                for (group in clusterUids(geoByUid)) {
+                // Member pins, fused into "together" pins when sharing a place or close.
+                for (group in clusterUids(geoByUid, places)) {
                     placeMarker(map, group)
                 }
                 // Today's persisted trails (from history) under the live session trails.
