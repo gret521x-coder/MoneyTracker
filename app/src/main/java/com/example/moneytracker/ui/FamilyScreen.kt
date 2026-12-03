@@ -95,6 +95,9 @@ fun FamilyScreen(session: SessionViewModel) {
     val scope = rememberCoroutineScope()
     var showSosConfirm by remember { mutableStateOf(false) }
     var sosBusy by remember { mutableStateOf(false) }
+    var wakeTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var wakeSound by remember { mutableStateOf("siren") }
+    var wakeBusy by remember { mutableStateOf(false) }
     var myLatLng by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places, 3 Events, 4 Polls
 
@@ -254,6 +257,8 @@ fun FamilyScreen(session: SessionViewModel) {
                     photoBitmaps = photoBitmaps,
                     myLatLng = myLatLng,
                     latestCheckins = latestCheckins,
+                    myUid = me?.uid,
+                    onWake = { uid, name -> wakeTarget = uid to name },
                     onCheckin = { text ->
                         scope.launch {
                             val ok = FamilySync.sendCheckin(text)
@@ -323,6 +328,56 @@ fun FamilyScreen(session: SessionViewModel) {
             }
         )
     }
+    val target = wakeTarget
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { if (!wakeBusy) wakeTarget = null },
+            title = { Text("Wake ${target.second} up?") },
+            text = {
+                Column {
+                    Text("Their phone will blast the siren until they tap I'M AWAKE. \uD83D\uDE08")
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = wakeSound == "siren",
+                            onClick = { wakeSound = "siren" },
+                            label = { Text("\uD83D\uDEA8 Siren") }
+                        )
+                        FilterChip(
+                            selected = wakeSound == "beeps",
+                            onClick = { wakeSound = "beeps" },
+                            label = { Text("⏰ Beeps") }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !wakeBusy,
+                    onClick = {
+                        scope.launch {
+                            wakeBusy = true
+                            val ok = FamilySync.sendAlarm(target.first, wakeSound)
+                            Toast.makeText(
+                                context,
+                                if (ok) "Alarm sent \uD83D\uDEA8" else "Send failed — check connection",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            wakeBusy = false
+                            if (ok) wakeTarget = null
+                        }
+                    }
+                ) {
+                    Text(if (wakeBusy) "Sending…" else "Blast it")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { wakeTarget = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 private val checkinPresets = listOf(
@@ -341,7 +396,9 @@ private fun MembersList(
     photoBitmaps: Map<String, Bitmap>,
     myLatLng: Pair<Double, Double>?,
     latestCheckins: Map<String, Checkin>,
+    myUid: String?,
     onCheckin: (String) -> Unit,
+    onWake: (String, String) -> Unit,
     onFocus: (String) -> Unit
 ) {
     LazyColumn(
@@ -380,6 +437,8 @@ private fun MembersList(
                     photo = photoBitmaps[uid],
                     myLatLng = myLatLng,
                     checkin = latestCheckins[uid],
+                    showWake = uid != myUid,
+                    onWake = { onWake(uid, memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Family member") },
                     onFocus = { onFocus(uid) }
                 )
             }
@@ -394,6 +453,8 @@ private fun MemberRow(
     photo: Bitmap?,
     myLatLng: Pair<Double, Double>?,
     checkin: Checkin?,
+    showWake: Boolean,
+    onWake: () -> Unit,
     onFocus: () -> Unit
 ) {
     val context = LocalContext.current
@@ -448,6 +509,11 @@ private fun MemberRow(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
+                }
+            }
+            if (showWake) {
+                TextButton(onClick = onWake) {
+                    Text("⏰")
                 }
             }
             if (location != null) {

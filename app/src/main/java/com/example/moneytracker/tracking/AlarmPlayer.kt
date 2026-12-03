@@ -1,0 +1,153 @@
+package com.example.moneytracker.tracking
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.os.Build
+import android.os.CountDownTimer
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.core.app.NotificationCompat
+import com.example.moneytracker.AlarmActivity
+import com.example.moneytracker.R
+import com.example.moneytracker.sync.FamilySync
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Remote wake-up alarm player. Started by whoever is alive when the alarm
+ * arrives (the app in foreground, or the tracker service in background).
+ * Blasts the siren from 80% up to MAX alarm volume + vibration until the
+ * sleeper taps I'M AWAKE (or a 3-minute timeout), then restores volume.
+ */
+object AlarmPlayer {
+    private const val NOTIF_ID = 4242
+    private const val TIMEOUT_MS = 180_000L
+
+    private var player: MediaPlayer? = null
+    private var rampTimer: CountDownTimer? = null
+    private var timeoutTimer: CountDownTimer? = null
+    private var playingId: String? = null
+    private var savedVolume = -1
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun vibratorOf(ctx: Context): Vibrator {
+        return if (Build.VERSION.SDK_INT >= 31) {
+            (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            ctx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+    }
+
+    @Synchronized
+    fun start(context: Context, alarmId: String, fromName: String, sound: String) {
+        if (playingId == alarmId) return
+        val appCtx = context.applicationContext
+        stop(appCtx, silent = true)
+        playingId = alarmId
+        runCatching {
+            val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            savedVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+            audio.setStreamVolume(
+                AudioManager.STREAM_ALARM,
+                audio.getStreamMaxVolume(AudioManager.STREAM_ALARM),
+                0
+            )
+            val res = if (sound == "beeps") R.raw.wakeup_beeps else R.raw.wakeup_siren
+            val mp = MediaPlayer.create(appCtx, res)
+                ?: throw IllegalStateException("no player")
+            mp.isLooping = true
+            mp.setVolume(0.8f, 0.8f)
+            mp.start()
+            player = mp
+            // Ramp 80% -> 100% of max over 30s.
+            rampTimer = object : CountDownTimer(30_000L, 3_000L) {
+                var tick = 0
+                override fun onTick(millisUntilFinished: Long) {
+                    tick++
+                    val v = (0.8f + 0.02f * tick).coerceAtMost(1f)
+                    runCatching { mp.setVolume(v, v) }
+                }
+
+                override fun onFinish() {
+                    runCatching { mp.setVolume(1f, 1f) }
+                }
+            }.also { it.start() }
+            runCatching {
+                vibratorOf(appCtx).vibrate(
+                    VibrationEffect.createWaveform(longArrayOf(0, 1000, 500), 0)
+                )
+            }
+            val manager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel("alarms", "Wake-up alarms", NotificationManager.IMPORTANCE_HIGH)
+            )
+            val intent = Intent(appCtx, AlarmActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra("id", alarmId)
+                putExtra("from", fromName)
+            }
+            val pending = PendingIntent.getActivity(
+                appCtx, 7, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(appCtx, "alarms")
+                .setContentTitle("⏰ Wake up! Alarm from $fromName")
+                .setContentText("Tap to open the dismiss screen.")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentIntent(pending)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .build()
+            manager.notify(NOTIF_ID, notification)
+            timeoutTimer = object : CountDownTimer(TIMEOUT_MS, TIMEOUT_MS) {
+                override fun onTick(millisUntilFinished: Long) {}
+                override fun onFinish() {
+                    stop(appCtx)
+                }
+            }.also { it.start() }
+        }.onFailure {
+            stop(appCtx, silent = true)
+        }
+    }
+
+    @Synchronized
+    fun stop(context: Context, silent: Boolean = false, ackId: String? = null) {
+        val appCtx = context.applicationContext
+        runCatching { rampTimer?.cancel() }
+        runCatching { timeoutTimer?.cancel() }
+        rampTimer = null
+        timeoutTimer = null
+        runCatching {
+            player?.stop()
+            player?.release()
+        }
+        player = null
+        playingId = null
+        runCatching { vibratorOf(appCtx).cancel() }
+        if (savedVolume >= 0) {
+            runCatching {
+                val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audio.setStreamVolume(AudioManager.STREAM_ALARM, savedVolume, 0)
+            }
+            savedVolume = -1
+        }
+        runCatching {
+            val manager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.cancel(NOTIF_ID)
+        }
+        if (!silent && ackId != null) {
+            scope.launch { FamilySync.acknowledgeAlarm(ackId) }
+        }
+    }
+
+    fun isPlaying(): Boolean = player != null
+}

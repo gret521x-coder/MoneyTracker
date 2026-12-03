@@ -125,6 +125,7 @@ class LocationShareService : Service() {
     private var placesCache: List<Place> = emptyList()
     private var insideNow: MutableSet<String> = mutableSetOf()
     private var collectingPlaces = false
+    private var collectingAlarms = false
 
     override fun onCreate() {
         super.onCreate()
@@ -160,6 +161,16 @@ class LocationShareService : Service() {
         if (!collectingPlaces) {
             collectingPlaces = true
             scope.launch { FamilySync.places.collect { placesCache = it } }
+        }
+        if (!collectingAlarms) {
+            collectingAlarms = true
+            scope.launch {
+                FamilySync.incomingAlarm.collect { alarm ->
+                    if (alarm != null) {
+                        AlarmPlayer.start(this@LocationShareService, alarm.id, alarm.fromName, alarm.sound)
+                    }
+                }
+            }
         }
         startUpdates()
         return START_STICKY

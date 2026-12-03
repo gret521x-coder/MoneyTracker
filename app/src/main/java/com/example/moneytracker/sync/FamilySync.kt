@@ -106,6 +106,15 @@ data class Poll(
     val at: Long = 0L
 )
 
+data class AlarmCall(
+    val id: String = "",
+    val toUid: String = "",
+    val fromUid: String = "",
+    val fromName: String = "",
+    val sound: String = "siren",
+    val at: Long = 0L
+)
+
 /**
  * Family cloud sync backed by Firebase (Auth + Firestore).
  *
@@ -129,6 +138,7 @@ object FamilySync {
     private const val KEY_LAST_CHECKIN = "last_checkin_at"
     private const val KEY_LAST_POLL = "last_poll_at"
     private const val KEY_LAST_EVENTN = "last_event_notif_day"
+    private const val KEY_ALARM_HANDLED = "alarm_handled_id"
 
     private lateinit var app: Application
     private lateinit var dao: MoneyDao
@@ -176,6 +186,9 @@ object FamilySync {
     private val _polls = MutableStateFlow<List<Poll>>(emptyList())
     val polls: StateFlow<List<Poll>> = _polls.asStateFlow()
 
+    private val _incomingAlarm = MutableStateFlow<AlarmCall?>(null)
+    val incomingAlarm: StateFlow<AlarmCall?> = _incomingAlarm.asStateFlow()
+
     private var txListener: ListenerRegistration? = null
     private var budgetListener: ListenerRegistration? = null
     private var familyListener: ListenerRegistration? = null
@@ -189,6 +202,7 @@ object FamilySync {
     private var checkinsListener: ListenerRegistration? = null
     private var eventsListener: ListenerRegistration? = null
     private var pollsListener: ListenerRegistration? = null
+    private var alarmsListener: ListenerRegistration? = null
     private var firstTxSnapshot = true
     private var firstBudgetSnapshot = true
 
@@ -245,6 +259,8 @@ object FamilySync {
     private fun eventsCol() = familyDoc().collection("events")
 
     private fun pollsCol() = familyDoc().collection("polls")
+
+    private fun alarmsCol() = familyDoc().collection("alarms")
 
     private fun ready(): Boolean {
         if (!configured) return false
@@ -832,6 +848,30 @@ object FamilySync {
         }
     }
 
+    // ---------- wake-up alarms ----------
+
+    suspend fun sendAlarm(toUid: String, sound: String): Boolean {
+        if (!ready()) return false
+        val uid = currentUid() ?: return false
+        return runCatching {
+            alarmsCol().add(
+                mapOf(
+                    "toUid" to toUid,
+                    "fromUid" to uid,
+                    "fromName" to ownerName(),
+                    "sound" to sound,
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+        }.isSuccess
+    }
+
+    suspend fun acknowledgeAlarm(id: String) {
+        if (!ready()) return
+        runCatching { alarmsCol().document(id).delete().await() }
+        if (_incomingAlarm.value?.id == id) _incomingAlarm.value = null
+    }
+
     // ---------- profile photos ----------
 
     suspend fun setMyPhoto(base64: String): Boolean {
@@ -892,6 +932,7 @@ object FamilySync {
         checkinsListener?.remove()
         eventsListener?.remove()
         pollsListener?.remove()
+        alarmsListener?.remove()
         txListener = txCol().addSnapshotListener { snap, err ->
             if (err != null) {
                 setStatus("Waiting for internet…")
@@ -1188,6 +1229,32 @@ object FamilySync {
                 }
                 freshPolls.take(2).forEach { (by, q) -> showPollNotification(by, q) }
             }
+        val meUid = currentUid()
+        alarmsListener = alarmsCol().whereEqualTo("toUid", meUid).limit(10)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                val now = System.currentTimeMillis()
+                val best = snap.documents.mapNotNull { d ->
+                    val data = d.data ?: return@mapNotNull null
+                    val at = (data["at"] as? Number)?.toLong() ?: 0L
+                    if (now - at > 10 * 60_000L) return@mapNotNull null
+                    AlarmCall(
+                        id = d.id,
+                        toUid = data["toUid"] as? String ?: "",
+                        fromUid = data["fromUid"] as? String ?: "",
+                        fromName = data["fromName"] as? String ?: "",
+                        sound = data["sound"] as? String ?: "siren",
+                        at = at
+                    )
+                }.maxByOrNull { it.at }
+                val handled = prefs().getString(KEY_ALARM_HANDLED, null)
+                if (best != null && best.id != handled && best.fromUid != meUid) {
+                    prefs().edit().putString(KEY_ALARM_HANDLED, best.id).apply()
+                    _incomingAlarm.value = best
+                } else if (best == null) {
+                    _incomingAlarm.value = null
+                }
+            }
     }
 
     fun stop() {
@@ -1204,6 +1271,7 @@ object FamilySync {
         checkinsListener?.remove()
         eventsListener?.remove()
         pollsListener?.remove()
+        alarmsListener?.remove()
         txListener = null
         budgetListener = null
         familyListener = null
@@ -1217,6 +1285,7 @@ object FamilySync {
         checkinsListener = null
         eventsListener = null
         pollsListener = null
+        alarmsListener = null
     }
 
     // ----- transactions -----
