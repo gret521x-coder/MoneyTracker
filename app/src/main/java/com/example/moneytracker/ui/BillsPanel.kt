@@ -14,6 +14,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +42,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BillsPanel(onPay: (Bill) -> Unit) {
     val bills by FamilySync.bills.collectAsState()
@@ -64,7 +67,7 @@ fun BillsPanel(onPay: (Bill) -> Unit) {
     ) {
         item {
             Text(
-                "Monthly bills, shared with the family. Paying adds the expense automatically.",
+                "Monthly bills, shared with the family. Paying adds the expense automatically — or toggle Auto and it logs itself on the due day.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -102,6 +105,13 @@ fun BillsPanel(onPay: (Bill) -> Unit) {
                     } else {
                         Button(onClick = { onPay(bill) }) { Text("Pay") }
                     }
+                    FilterChip(
+                        selected = bill.autoPay,
+                        onClick = {
+                            scope.launch { FamilySync.setBillAutoPay(bill.id, !bill.autoPay) }
+                        },
+                        label = { Text("Auto") }
+                    )
                     IconButton(
                         onClick = {
                             scope.launch { FamilySync.deleteBill(bill.id) }

@@ -117,7 +117,8 @@ data class Bill(
     val amountCentavos: Long = 0L,
     val dueDay: Int = 1,
     val lastPaidMonth: String = "",
-    val by: String = ""
+    val by: String = "",
+    val autoPay: Boolean = false
 )
 
 data class Checkin(
@@ -784,6 +785,7 @@ object FamilySync {
                     "amountCentavos" to amountCentavos,
                     "dueDay" to dueDay.coerceIn(1, 31),
                     "lastPaidMonth" to "",
+                    "autoPay" to false,
                     "by" to ownerName(),
                     "at" to System.currentTimeMillis()
                 )
@@ -794,6 +796,13 @@ object FamilySync {
     suspend fun deleteBill(id: String): Boolean {
         if (!ready()) return false
         return runCatching { billsCol().document(id).delete().await() }.isSuccess
+    }
+
+    suspend fun setBillAutoPay(id: String, auto: Boolean): Boolean {
+        if (!ready()) return false
+        return runCatching {
+            billsCol().document(id).update("autoPay", auto).await()
+        }.isSuccess
     }
 
     suspend fun markBillPaid(id: String): Boolean {
@@ -1535,7 +1544,8 @@ object FamilySync {
                     amountCentavos = (data["amountCentavos"] as? Number)?.toLong() ?: 0L,
                     dueDay = (data["dueDay"] as? Number)?.toInt() ?: 1,
                     lastPaidMonth = data["lastPaidMonth"] as? String ?: "",
-                    by = data["by"] as? String ?: ""
+                    by = data["by"] as? String ?: "",
+                    autoPay = data["autoPay"] as? Boolean ?: false
                 )
             }
             _bills.value = bills

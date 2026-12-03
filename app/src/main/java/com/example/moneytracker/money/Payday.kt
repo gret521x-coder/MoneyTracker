@@ -11,6 +11,8 @@ private const val PAY_PREFS = "payday"
 private const val KEY_SCHEDULE = "schedule"
 private const val KEY_DAY = "day"
 private const val KEY_ANCHOR = "anchor"
+private const val KEY_SALARY = "salary"
+private const val KEY_SALARY_LAST = "salary_last"
 
 /** Salary schedules. Semi-monthly 15th + month-end is the typical PH BPO setup. */
 enum class PaySchedule(val label: String) {
@@ -23,7 +25,8 @@ enum class PaySchedule(val label: String) {
 data class PaySettings(
     val schedule: PaySchedule = PaySchedule.SEMI_15_EOM,
     val day: Int = 15,
-    val anchorEpochDay: Long = 0L
+    val anchorEpochDay: Long = 0L,
+    val salaryCentavos: Long = 0L
 )
 
 data class PaydayStatus(
@@ -41,7 +44,8 @@ fun loadPaySettings(context: Context): PaySettings? {
     return PaySettings(
         schedule = schedule,
         day = p.getInt(KEY_DAY, 15).coerceIn(1, 28),
-        anchorEpochDay = p.getLong(KEY_ANCHOR, LocalDate.now().toEpochDay())
+        anchorEpochDay = p.getLong(KEY_ANCHOR, LocalDate.now().toEpochDay()),
+        salaryCentavos = p.getLong(KEY_SALARY, 0L).coerceAtLeast(0L)
     )
 }
 
@@ -50,7 +54,17 @@ fun savePaySettings(context: Context, settings: PaySettings) {
         .putString(KEY_SCHEDULE, settings.schedule.name)
         .putInt(KEY_DAY, settings.day.coerceIn(1, 28))
         .putLong(KEY_ANCHOR, settings.anchorEpochDay)
+        .putLong(KEY_SALARY, settings.salaryCentavos.coerceAtLeast(0L))
         .apply()
+}
+
+/** Epoch day of the last payday the auto-salary was posted for. -1 = never. */
+fun loadSalaryCursor(context: Context): Long =
+    context.getSharedPreferences(PAY_PREFS, Context.MODE_PRIVATE).getLong(KEY_SALARY_LAST, -1L)
+
+fun saveSalaryCursor(context: Context, epochDay: Long) {
+    context.getSharedPreferences(PAY_PREFS, Context.MODE_PRIVATE).edit()
+        .putLong(KEY_SALARY_LAST, epochDay).apply()
 }
 
 fun clearPaySettings(context: Context) {
