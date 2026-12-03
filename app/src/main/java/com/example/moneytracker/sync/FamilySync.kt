@@ -167,6 +167,7 @@ object FamilySync {
     private const val KEY_OWNER = "owner_name"
     private const val KEY_SHARING = "sharing_on"
     private const val KEY_SHIELD = "shield_on"
+    private const val KEY_EATER = "eater_on"
     private const val KEY_AUTH_UID = "auth_uid"
     private const val KEY_KNOWN_TX = "known_tx_ids"
     private const val KEY_KNOWN_BUDGET = "known_budget_ids"
@@ -401,6 +402,13 @@ object FamilySync {
 
     fun setShieldOn(on: Boolean) {
         prefs().edit().putBoolean(KEY_SHIELD, on).apply()
+    }
+
+    /** Eater of Dreams mode: dedicated waker tablet, maximum violence. Local only. */
+    fun isEaterOn(): Boolean = prefs().getBoolean(KEY_EATER, false)
+
+    fun setEaterOn(on: Boolean) {
+        prefs().edit().putBoolean(KEY_EATER, on).apply()
     }
 
     fun setSharing(context: Context, on: Boolean) {

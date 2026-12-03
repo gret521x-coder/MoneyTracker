@@ -13,6 +13,7 @@ import android.os.CountDownTimer
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
 import com.example.moneytracker.AlarmActivity
 import com.example.moneytracker.R
@@ -27,20 +28,29 @@ import kotlinx.coroutines.launch
  * arrives (the app in foreground, or the tracker service in background).
  * Blasts the siren from 80% up to MAX alarm volume + vibration until the
  * sleeper taps I'M AWAKE (or a 3-minute timeout), then restores volume.
+ *
+ * Eater of Dreams mode (dedicated waker tablet): dual-stream blast (alarm +
+ * media, both maxed, so any OEM 200%-volume boost is ridden whichever path
+ * it hooks), no mercy ramp, plus a voice shouting the sleeper's name.
  */
 object AlarmPlayer {
     private const val NOTIF_ID = 4242
     private const val TIMEOUT_MS = 180_000L
 
     private var player: MediaPlayer? = null
+    private var player2: MediaPlayer? = null
     private var rampTimer: CountDownTimer? = null
     private var timeoutTimer: CountDownTimer? = null
+    private var shoutTimer: CountDownTimer? = null
+    private var tts: TextToSpeech? = null
     private var playingId: String? = null
     private var savedVolume = -1
+    private var savedMusicVolume = -1
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private const val VOL_PREFS = "alarm_vol"
     private const val KEY_VOL_SAVED = "saved_vol"
+    private const val KEY_VOL_MUSIC = "saved_vol_music"
     private const val KEY_VOL_DIRTY = "dirty"
 
     private fun volPrefs(ctx: Context) =
@@ -52,10 +62,12 @@ object AlarmPlayer {
         val p = volPrefs(appCtx)
         if (!p.getBoolean(KEY_VOL_DIRTY, false)) return
         val saved = p.getInt(KEY_VOL_SAVED, -1)
-        if (saved >= 0) {
+        val savedMusic = p.getInt(KEY_VOL_MUSIC, -1)
+        if (saved >= 0 || savedMusic >= 0) {
             runCatching {
                 val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                audio.setStreamVolume(AudioManager.STREAM_ALARM, saved, 0)
+                if (saved >= 0) audio.setStreamVolume(AudioManager.STREAM_ALARM, saved, 0)
+                if (savedMusic >= 0) audio.setStreamVolume(AudioManager.STREAM_MUSIC, savedMusic, 0)
             }
         }
         p.edit().putBoolean(KEY_VOL_DIRTY, false).apply()
@@ -78,10 +90,13 @@ object AlarmPlayer {
         stop(appCtx, silent = true)
         playingId = alarmId
         runCatching {
+            val eater = FamilySync.isEaterOn()
             val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             savedVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+            savedMusicVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             volPrefs(appCtx).edit()
                 .putInt(KEY_VOL_SAVED, savedVolume)
+                .putInt(KEY_VOL_MUSIC, savedMusicVolume)
                 .putBoolean(KEY_VOL_DIRTY, true)
                 .apply()
             audio.setStreamVolume(
@@ -89,6 +104,13 @@ object AlarmPlayer {
                 audio.getStreamMaxVolume(AudioManager.STREAM_ALARM),
                 0
             )
+            if (eater) {
+                audio.setStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                    0
+                )
+            }
             val res = if (sound == "beeps") R.raw.wakeup_beeps else R.raw.wakeup_siren
             // Manual setup (not MediaPlayer.create): the siren MUST play on the
             // ALARM stream, otherwise the max-volume ramp targets the wrong
@@ -106,22 +128,62 @@ object AlarmPlayer {
             )
             mp.isLooping = true
             mp.prepare()
-            mp.setVolume(0.8f, 0.8f)
             mp.start()
             player = mp
-            // Ramp 80% -> 100% of max over 30s.
-            rampTimer = object : CountDownTimer(30_000L, 3_000L) {
-                var tick = 0
-                override fun onTick(millisUntilFinished: Long) {
-                    tick++
-                    val v = (0.8f + 0.02f * tick).coerceAtMost(1f)
-                    runCatching { mp.setVolume(v, v) }
+            if (eater) {
+                // No mercy ramp: instant 100% on both streams.
+                mp.setVolume(1f, 1f)
+                runCatching {
+                    val mp2 = MediaPlayer()
+                    val afd2 = appCtx.resources.openRawResourceFd(res)
+                        ?: throw IllegalStateException("no sound 2")
+                    mp2.setDataSource(afd2.fileDescriptor, afd2.startOffset, afd2.length)
+                    afd2.close()
+                    mp2.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    mp2.isLooping = true
+                    mp2.prepare()
+                    mp2.setVolume(1f, 1f)
+                    mp2.start()
+                    player2 = mp2
                 }
+                runCatching {
+                    tts = TextToSpeech(appCtx) { status ->
+                        if (status == TextToSpeech.SUCCESS) {
+                            runCatching { tts?.language = java.util.Locale.US }
+                        }
+                    }
+                    val victim = FamilySync.ownerName().substringBefore(" ")
+                        .takeIf { it.isNotBlank() } ?: "sleepyhead"
+                    val shout = { runCatching {
+                        tts?.speak("Wake up $victim!", TextToSpeech.QUEUE_FLUSH, null, "shout")
+                    } }
+                    shout()
+                    shoutTimer = object : CountDownTimer(TIMEOUT_MS, 20_000L) {
+                        override fun onTick(millisUntilFinished: Long) { shout() }
+                        override fun onFinish() {}
+                    }.also { it.start() }
+                }
+            } else {
+                // Ramp 80% -> 100% of max over 30s.
+                mp.setVolume(0.8f, 0.8f)
+                rampTimer = object : CountDownTimer(30_000L, 3_000L) {
+                    var tick = 0
+                    override fun onTick(millisUntilFinished: Long) {
+                        tick++
+                        val v = (0.8f + 0.02f * tick).coerceAtMost(1f)
+                        runCatching { mp.setVolume(v, v) }
+                    }
 
-                override fun onFinish() {
-                    runCatching { mp.setVolume(1f, 1f) }
-                }
-            }.also { it.start() }
+                    override fun onFinish() {
+                        runCatching { mp.setVolume(1f, 1f) }
+                    }
+                }.also { it.start() }
+            }
             runCatching {
                 vibratorOf(appCtx).vibrate(
                     VibrationEffect.createWaveform(longArrayOf(0, 1000, 500), 0)
@@ -167,21 +229,37 @@ object AlarmPlayer {
         val appCtx = context.applicationContext
         runCatching { rampTimer?.cancel() }
         runCatching { timeoutTimer?.cancel() }
+        runCatching { shoutTimer?.cancel() }
         rampTimer = null
         timeoutTimer = null
+        shoutTimer = null
         runCatching {
             player?.stop()
             player?.release()
         }
         player = null
+        runCatching {
+            player2?.stop()
+            player2?.release()
+        }
+        player2 = null
+        runCatching {
+            tts?.stop()
+            tts?.shutdown()
+        }
+        tts = null
         playingId = null
         runCatching { vibratorOf(appCtx).cancel() }
-        if (savedVolume >= 0) {
+        if (savedVolume >= 0 || savedMusicVolume >= 0) {
             runCatching {
                 val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                audio.setStreamVolume(AudioManager.STREAM_ALARM, savedVolume, 0)
+                if (savedVolume >= 0) audio.setStreamVolume(AudioManager.STREAM_ALARM, savedVolume, 0)
+                if (savedMusicVolume >= 0) {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, savedMusicVolume, 0)
+                }
             }
             savedVolume = -1
+            savedMusicVolume = -1
         }
         runCatching {
             volPrefs(appCtx).edit().putBoolean(KEY_VOL_DIRTY, false).apply()
