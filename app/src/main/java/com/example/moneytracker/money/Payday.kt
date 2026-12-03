@@ -58,8 +58,11 @@ fun clearPaySettings(context: Context) {
 }
 
 fun currentPaydayStatus(context: Context): PaydayStatus? {
-    val s = loadPaySettings(context) ?: return null
     val today = LocalDate.now()
+    // Defensive: a future anchor (clock change) would push payday absurdly far.
+    val s = loadPaySettings(context)?.let {
+        if (it.anchorEpochDay > today.toEpochDay()) it.copy(anchorEpochDay = today.toEpochDay()) else it
+    } ?: return null
     val next = nextPayday(s, today)
     val label = when (s.schedule) {
         PaySchedule.MONTHLY -> "Monthly (day ${s.day})"

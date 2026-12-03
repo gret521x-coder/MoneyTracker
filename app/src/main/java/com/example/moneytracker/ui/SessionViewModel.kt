@@ -59,7 +59,9 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
                 val u = auth.currentUser
                 if (u != null) {
                     FamilySync.setOwner(u.displayName ?: u.email ?: "Family")
-                    if (FamilySync.hasFamily()) FamilySync.start()
+                    // A different account must join explicitly — never inherit
+                    // the previous account's saved family.
+                    if (!FamilySync.onAuthChanged(u.uid) && FamilySync.hasFamily()) FamilySync.start()
                 } else {
                     FamilySync.stop()
                 }
