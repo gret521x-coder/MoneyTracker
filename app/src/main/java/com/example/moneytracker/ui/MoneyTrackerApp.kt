@@ -1,5 +1,6 @@
 package com.example.moneytracker.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -101,6 +103,7 @@ import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -595,7 +598,8 @@ private fun MoneySection(
                     onShiftMonth = onShiftMonth,
                     onSetBudget = onSetBudget,
                     payday = payday,
-                    onSetPayday = onSetPayday
+                    onSetPayday = onSetPayday,
+                    onViewAll = { moneySubTab = 1 }
                 )
             } else if (moneySubTab == 1) {
                 History(
@@ -616,7 +620,8 @@ private fun Dashboard(
     onShiftMonth: (Long) -> Unit,
     onSetBudget: () -> Unit,
     payday: PaydayStatus?,
-    onSetPayday: () -> Unit
+    onSetPayday: () -> Unit,
+    onViewAll: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -625,31 +630,99 @@ private fun Dashboard(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            MonthSelector(state = state, onShift = onShiftMonth)
-        }
-        item {
+            val hour = LocalTime.now().hour
+            val greet = when (hour) {
+                in 5..11 -> "Good morning"
+                in 12..17 -> "Good afternoon"
+                else -> "Good evening"
+            }
+            val mine = FamilySync.ownerName().substringBefore(" ").ifBlank { "there" }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                SummaryCard(
-                    title = "Income",
-                    amountCentavos = state.income,
-                    modifier = Modifier.weight(1f)
-                )
-                SummaryCard(
-                    title = "Expenses",
-                    amountCentavos = state.expenses,
-                    modifier = Modifier.weight(1f)
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            CircleShape
+                        )
+                ) {
+                    Text(
+                        mine.trim().firstOrNull()?.uppercase() ?: "•",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Column {
+                    Text(
+                        "$greet 👋",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "$mine · ${LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
         item {
-            SummaryCard(
-                title = "CURRENT BALANCE",
-                amountCentavos = state.balance,
-                modifier = Modifier.fillMaxWidth()
-            )
+            MonthSelector(state = state, onShift = onShiftMonth)
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Text(
+                        "CURRENT BALANCE",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Text(
+                        money(state.balance),
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "▲ Income",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Text(
+                                money(state.income),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "▼ Expenses",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Text(
+                                money(state.expenses),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+                }
+            }
         }
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -717,27 +790,7 @@ private fun Dashboard(
                 Column(Modifier.padding(16.dp)) {
                     Text("Spending by category", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(12.dp))
-                    if (state.categoryExpenses.isEmpty()) {
-                        Text("No expenses this month yet.")
-                    } else {
-                        val maxExpense = state.categoryExpenses.values.maxOrNull() ?: 1L
-                        state.categoryExpenses.entries.forEachIndexed { index, (category, amount) ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(category, modifier = Modifier.weight(1f))
-                                Text(money(amount), fontWeight = FontWeight.SemiBold)
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            LinearProgressIndicator(
-                                progress = { amount.toFloat() / maxExpense.toFloat() },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = chartColors[index % chartColors.size]
-                            )
-                            Spacer(Modifier.height(12.dp))
-                        }
-                    }
+                    CategoryDonut(expenses = state.categoryExpenses)
                 }
             }
         }
@@ -775,6 +828,61 @@ private fun Dashboard(
                                 color = chartColors[index % chartColors.size]
                             )
                             Spacer(Modifier.height(12.dp))
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Recent expenses",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onViewAll) {
+                            Text("View all")
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    val recent = state.monthlyTransactions
+                        .filter { it.type == TYPE_EXPENSE }
+                        .sortedByDescending { it.epochDay }
+                        .take(5)
+                    if (recent.isEmpty()) {
+                        Text("No expenses this month yet.")
+                    } else {
+                        recent.forEach { t ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .background(
+                                            chartColors[(t.category.hashCode() and Int.MAX_VALUE) % chartColors.size],
+                                            CircleShape
+                                        )
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(t.category, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        t.note.ifBlank {
+                                            dateFormat.format(LocalDate.ofEpochDay(t.epochDay))
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                Text(money(t.amountCentavos), fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -832,6 +940,79 @@ private fun SummaryCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
+        }
+    }
+}
+
+@Composable
+private fun CategoryDonut(expenses: Map<String, Long>) {
+    if (expenses.isEmpty()) {
+        Text("No expenses this month yet.")
+        return
+    }
+    val total = expenses.values.sum().coerceAtLeast(1L)
+    val sorted = expenses.entries.sortedByDescending { it.value }
+    val slices = sorted.take(5).mapIndexed { i, e ->
+        Triple(e.key, e.value, chartColors[i % chartColors.size])
+    } + (sorted.drop(5).sumOf { it.value }.takeIf { it > 0 }?.let {
+        listOf(Triple("Other", it, chartColors[5 % chartColors.size]))
+    } ?: emptyList())
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.size(140.dp)) {
+                var start = -90f
+                slices.forEach { (_, amount, color) ->
+                    val sweep = amount.toFloat() / total.toFloat() * 360f
+                    drawArc(
+                        color = color,
+                        startAngle = start,
+                        sweepAngle = (sweep - 3f).coerceAtLeast(1f),
+                        useCenter = false,
+                        style = Stroke(width = 26.dp.toPx())
+                    )
+                    start += sweep
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(money(total), fontWeight = FontWeight.Bold)
+                Text(
+                    "spent",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            slices.forEach { (name, amount, color) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .background(color, CircleShape)
+                    )
+                    Text(
+                        name,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1
+                    )
+                    Text(
+                        "${(amount * 100 / total).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
     }
 }
