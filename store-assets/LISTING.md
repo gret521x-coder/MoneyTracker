@@ -36,6 +36,7 @@ FEATURES
 • Realtime live tracking while moving
 • Satellite view & offline maps
 • History, saved places with arrival alerts & profile photos
+• SOS emergency alerts & low-battery notifications
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

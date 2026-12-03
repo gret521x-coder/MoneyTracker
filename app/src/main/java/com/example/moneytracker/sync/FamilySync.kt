@@ -19,6 +19,7 @@ import com.google.firebase.auth.ktx.auth
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.ktx.Firebase
@@ -58,6 +59,16 @@ data class HistoryPoint(
     val battery: Int = -1
 )
 
+data class SosAlert(
+    val id: String = "",
+    val uid: String = "",
+    val name: String = "",
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+    val battery: Int = -1,
+    val at: Long = 0L
+)
+
 /**
  * Family cloud sync backed by Firebase (Auth + Firestore).
  *
@@ -76,6 +87,8 @@ object FamilySync {
     private const val KEY_LAST_ARR = "last_arrival_at"
     private const val KEY_LASTH_LAT = "lasth_lat"
     private const val KEY_LASTH_LNG = "lasth_lng"
+    private const val KEY_LAST_SOS = "last_sos_at"
+    private const val KEY_LAST_BATT = "last_batt_at"
 
     private lateinit var app: Application
     private lateinit var dao: MoneyDao
@@ -108,6 +121,9 @@ object FamilySync {
     private val _photos = MutableStateFlow<Map<String, String>>(emptyMap())
     val photos: StateFlow<Map<String, String>> = _photos.asStateFlow()
 
+    private val _activeSos = MutableStateFlow<SosAlert?>(null)
+    val activeSos: StateFlow<SosAlert?> = _activeSos.asStateFlow()
+
     private var txListener: ListenerRegistration? = null
     private var budgetListener: ListenerRegistration? = null
     private var familyListener: ListenerRegistration? = null
@@ -115,6 +131,8 @@ object FamilySync {
     private var placesListener: ListenerRegistration? = null
     private var photosListener: ListenerRegistration? = null
     private var arrivalsListener: ListenerRegistration? = null
+    private var sosListener: ListenerRegistration? = null
+    private var batteryListener: ListenerRegistration? = null
     private var firstTxSnapshot = true
     private var firstBudgetSnapshot = true
 
@@ -159,6 +177,10 @@ object FamilySync {
     private fun photosCol() = familyDoc().collection("memberPhotos")
 
     private fun arrivalsCol() = familyDoc().collection("arrivals")
+
+    private fun sosCol() = familyDoc().collection("sos")
+
+    private fun batteryCol() = familyDoc().collection("batteryAlerts")
 
     private fun ready(): Boolean {
         if (!configured) return false
@@ -418,6 +440,103 @@ object FamilySync {
         }
     }
 
+    // ---------- SOS + battery alerts ----------
+
+    suspend fun sendSos(lat: Double, lng: Double, battery: Int): Boolean {
+        if (!ready()) return false
+        val uid = currentUid() ?: return false
+        return runCatching {
+            sosCol().add(
+                mapOf(
+                    "uid" to uid,
+                    "name" to ownerName(),
+                    "lat" to lat,
+                    "lng" to lng,
+                    "battery" to battery,
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+        }.isSuccess
+    }
+
+    suspend fun resolveSos(id: String): Boolean {
+        if (!ready()) return false
+        return runCatching { sosCol().document(id).delete().await() }.isSuccess
+    }
+
+    suspend fun publishBatteryAlert(battery: Int) {
+        if (!ready()) return
+        val uid = currentUid() ?: return
+        runCatching {
+            batteryCol().add(
+                mapOf(
+                    "uid" to uid,
+                    "name" to ownerName(),
+                    "battery" to battery,
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+        }
+    }
+
+    private fun showSosNotification(name: String) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    "sos",
+                    "Family SOS",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 500, 250, 500)
+                }
+            )
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                app, 1, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(app, "sos")
+                .setContentTitle("\uD83C\uDD98 SOS from $name")
+                .setContentText("Tap to open the family map.")
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+            manager.notify(System.currentTimeMillis().toInt(), notification)
+        }
+    }
+
+    private fun showBatteryNotification(name: String, battery: Int) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    "battery",
+                    "Battery alerts",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                app, 2, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(app, "battery")
+                .setContentTitle("\uD83D\uDD0B $name's phone is at $battery%")
+                .setContentText("Tap to open the family map.")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(System.currentTimeMillis().toInt(), notification)
+        }
+    }
+
     // ---------- profile photos ----------
 
     suspend fun setMyPhoto(base64: String): Boolean {
@@ -472,6 +591,8 @@ object FamilySync {
         placesListener?.remove()
         photosListener?.remove()
         arrivalsListener?.remove()
+        sosListener?.remove()
+        batteryListener?.remove()
         txListener = txCol().addSnapshotListener { snap, err ->
             if (err != null) {
                 setStatus("Waiting for internet…")
@@ -600,6 +721,58 @@ object FamilySync {
             }
             fresh.take(3).forEach { (name, place) -> showArrivalNotification(name, place) }
         }
+        sosListener = sosCol().orderBy("at", Query.Direction.DESCENDING).limit(1)
+            .addSnapshotListener { snap, _ ->
+                val d = snap?.documents?.firstOrNull()
+                val data = d?.data
+                val at = (data?.get("at") as? Number)?.toLong() ?: 0L
+                val freshSos = at > 0L && System.currentTimeMillis() - at < 2 * 3600_000L
+                _activeSos.value = if (d != null && data != null && freshSos) {
+                    SosAlert(
+                        id = d.id,
+                        uid = data["uid"] as? String ?: "",
+                        name = data["name"] as? String ?: "",
+                        lat = (data["lat"] as? Number)?.toDouble() ?: 0.0,
+                        lng = (data["lng"] as? Number)?.toDouble() ?: 0.0,
+                        battery = (data["battery"] as? Number)?.toInt() ?: -1,
+                        at = at
+                    )
+                } else null
+                val lastSeen = prefs().getLong(KEY_LAST_SOS, 0L)
+                if (at > lastSeen) {
+                    prefs().edit().putLong(KEY_LAST_SOS, at).apply()
+                }
+                if (lastSeen != 0L && at > lastSeen && freshSos &&
+                    (data?.get("uid") as? String) != currentUid()
+                ) {
+                    showSosNotification(
+                        (data?.get("name") as? String)?.takeIf { it.isNotBlank() } ?: "Family"
+                    )
+                }
+            }
+        batteryListener = batteryCol().orderBy("at", Query.Direction.DESCENDING).limit(20)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                val lastSeen = prefs().getLong(KEY_LAST_BATT, 0L)
+                var maxAt = lastSeen
+                val me = currentUid()
+                val freshBatt = mutableListOf<Pair<String, Int>>()
+                for (d in snap.documents) {
+                    val data = d.data ?: continue
+                    val at = (data["at"] as? Number)?.toLong() ?: 0L
+                    if (at > maxAt) maxAt = at
+                    if (lastSeen != 0L && at > lastSeen && (data["uid"] as? String) != me) {
+                        freshBatt.add(
+                            ((data["name"] as? String)?.takeIf { it.isNotBlank() } ?: "Family") to
+                                ((data["battery"] as? Number)?.toInt() ?: -1)
+                        )
+                    }
+                }
+                if (maxAt > lastSeen) {
+                    prefs().edit().putLong(KEY_LAST_BATT, maxAt).apply()
+                }
+                freshBatt.take(3).forEach { (name, batt) -> showBatteryNotification(name, batt) }
+            }
     }
 
     fun stop() {
@@ -610,6 +783,8 @@ object FamilySync {
         placesListener?.remove()
         photosListener?.remove()
         arrivalsListener?.remove()
+        sosListener?.remove()
+        batteryListener?.remove()
         txListener = null
         budgetListener = null
         familyListener = null
@@ -617,6 +792,8 @@ object FamilySync {
         placesListener = null
         photosListener = null
         arrivalsListener = null
+        sosListener = null
+        batteryListener = null
     }
 
     // ----- transactions -----

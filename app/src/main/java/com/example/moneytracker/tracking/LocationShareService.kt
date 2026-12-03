@@ -68,8 +68,10 @@ class LocationShareService : Service() {
         override fun onLocationResult(result: LocationResult) {
             val loc = result.lastLocation ?: return
             scope.launch {
-                FamilySync.publishLocation(loc.latitude, loc.longitude, FamilySync.deviceBattery(this@LocationShareService))
+                val battery = FamilySync.deviceBattery(this@LocationShareService)
+                FamilySync.publishLocation(loc.latitude, loc.longitude, battery)
                 checkArrivals(loc.latitude, loc.longitude)
+                checkBatteryAlert(battery)
             }
         }
     }
@@ -96,6 +98,22 @@ class LocationShareService : Service() {
         } else if (inside != insideNow) {
             insideNow = inside.toMutableSet()
             geoPrefs().edit().putStringSet("inside", insideNow).apply()
+        }
+    }
+
+    /** Alert the family once each at 15/10/5% battery; re-arms above 20%. */
+    private fun checkBatteryAlert(battery: Int) {
+        if (battery < 0) return
+        val p = geoPrefs()
+        val armed = p.getInt("batt_armed", 100)
+        if (battery > 20) {
+            if (armed != 100) p.edit().putInt("batt_armed", 100).apply()
+            return
+        }
+        val hit = listOf(15, 10, 5).firstOrNull { battery <= it } ?: return
+        if (hit < armed) {
+            p.edit().putInt("batt_armed", hit).apply()
+            scope.launch { FamilySync.publishBatteryAlert(battery) }
         }
     }
 
