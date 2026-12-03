@@ -130,6 +130,7 @@ object FamilySync {
     private const val KEY_OWNER = "owner_name"
     private const val KEY_SHARING = "sharing_on"
     private const val KEY_SHIELD = "shield_on"
+    private const val KEY_AUTH_UID = "auth_uid"
     private const val KEY_KNOWN_TX = "known_tx_ids"
     private const val KEY_KNOWN_BUDGET = "known_budget_ids"
     private const val KEY_PENDING = "pending_deletes"
@@ -223,6 +224,21 @@ object FamilySync {
     }
 
     fun hasFamily(): Boolean = _familyId.value != null
+
+    /**
+     * Tracks the signed-in account. If [uid] differs from the last account on
+     * this phone, the saved family is dropped (the new account must join
+     * explicitly) and true is returned. Otherwise stores [uid], returns false.
+     */
+    fun onAuthChanged(uid: String): Boolean {
+        val last = prefs().getString(KEY_AUTH_UID, null)
+        prefs().edit().putString(KEY_AUTH_UID, uid).apply()
+        if (last != null && last != uid) {
+            leaveFamily()
+            return true
+        }
+        return false
+    }
     fun ownerName(): String = prefs().getString(KEY_OWNER, "") ?: ""
     fun setOwner(name: String) {
         prefs().edit().putString(KEY_OWNER, name).apply()

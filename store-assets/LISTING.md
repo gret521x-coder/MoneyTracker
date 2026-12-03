@@ -47,6 +47,7 @@ FEATURES
 • Alarm Shield: silently block incoming wake-ups (arms-race approved)
 • Remote kill-switch: stop your own blast mid-ring, screen auto-closes
 • Modern UI: greeting heroes, balance card, donut chart, floating SOS + zoom
+• Bug-hunt: account-switch family leak plugged, payday hardened
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
