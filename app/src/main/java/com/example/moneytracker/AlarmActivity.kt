@@ -38,13 +38,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.moneytracker.sync.FamilySync
 import com.example.moneytracker.tracking.AlarmPlayer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Full-screen wake-up alarm. A correct answer stops the siren — unless it
  * was solved suspiciously fast (under 30s), in which case: prank round.
  */
 class AlarmActivity : ComponentActivity() {
+    private var alarmWatch: Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 27) {
@@ -61,6 +69,18 @@ class AlarmActivity : ComponentActivity() {
         // Window-scoped only — the system setting is untouched and auto-restores.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply { screenBrightness = 1.0f }
+        // Remote cancel / timeout / dismiss elsewhere: no live alarm left,
+        // so kill the sound and close this screen by ourselves.
+        alarmWatch = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            FamilySync.incomingAlarm.collect { alarm ->
+                if (alarm == null) {
+                    runOnUiThread {
+                        AlarmPlayer.stop(this@AlarmActivity, silent = true)
+                        if (!isFinishing) finish()
+                    }
+                }
+            }
+        }
         val from = intent.getStringExtra("from") ?: "Family"
         val id = intent.getStringExtra("id") ?: ""
         setContent {
@@ -74,6 +94,12 @@ class AlarmActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        alarmWatch?.cancel()
+        alarmWatch = null
+        super.onDestroy()
     }
 }
 

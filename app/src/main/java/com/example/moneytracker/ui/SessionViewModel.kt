@@ -47,6 +47,9 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
             FamilySync.incomingAlarm.collect { alarm ->
                 if (alarm != null) {
                     AlarmPlayer.start(application, alarm.id, alarm.fromName, alarm.sound)
+                } else {
+                    // Alarm doc gone (sender stopped it / timeout) — kill any sound.
+                    AlarmPlayer.stop(application, silent = true)
                 }
             }
         }

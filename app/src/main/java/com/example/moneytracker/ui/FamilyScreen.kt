@@ -107,6 +107,9 @@ fun FamilyScreen(session: SessionViewModel) {
     var wakeTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var wakeSound by remember { mutableStateOf("siren") }
     var wakeBusy by remember { mutableStateOf(false) }
+    var wakeBlast by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
+    var wakeStopFor by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var wakeStopBusy by remember { mutableStateOf(false) }
     var myLatLng by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places, 3 Events, 4 Polls
 
@@ -356,13 +359,26 @@ fun FamilyScreen(session: SessionViewModel) {
             when (subTab) {
                 0 -> MembersList(
                     memberUids = memberUids,
+                    blastingUid = wakeBlast?.takeIf {
+                        System.currentTimeMillis() - it.third < 180_000L
+                    }?.first,
                     memberNames = memberNames,
                     locations = locations,
                     photoBitmaps = photoBitmaps,
                     myLatLng = myLatLng,
                     latestCheckins = latestCheckins,
                     myUid = me?.uid,
-                    onWake = { uid, name -> wakeTarget = uid to name },
+                    onWake = { uid, name ->
+                        val b = wakeBlast
+                        if (b != null && b.first == uid &&
+                            System.currentTimeMillis() - b.third < 180_000L
+                        ) {
+                            wakeStopFor = uid to name
+                        } else {
+                            if (b != null && b.first == uid) wakeBlast = null
+                            wakeTarget = uid to name
+                        }
+                    },
                     onCheckin = { text ->
                         scope.launch {
                             val ok = FamilySync.sendCheckin(text)
@@ -468,7 +484,11 @@ fun FamilyScreen(session: SessionViewModel) {
                                 Toast.LENGTH_SHORT
                             ).show()
                             wakeBusy = false
-                            if (ok) wakeTarget = null
+                            if (ok) {
+                                wakeTarget = null
+                                wakeBlast = Triple(target.first, target.second, System.currentTimeMillis())
+                                wakeStopFor = target.first to target.second
+                            }
                         }
                     }
                 ) {
@@ -478,6 +498,52 @@ fun FamilyScreen(session: SessionViewModel) {
             dismissButton = {
                 TextButton(onClick = { wakeTarget = null }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+    val stopFor = wakeStopFor
+    if (stopFor != null) {
+        AlertDialog(
+            onDismissRequest = { if (!wakeStopBusy) wakeStopFor = null },
+            title = { Text("🔊 Blasting ${stopFor.second}") },
+            text = {
+                Column {
+                    Text("Siren ringing on their phone. Changed your mind?")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Stop kills the siren + math screen remotely. Otherwise it rings up to 3 minutes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !wakeStopBusy,
+                    onClick = {
+                        scope.launch {
+                            wakeStopBusy = true
+                            val stopped = FamilySync.cancelAlarmsTo(stopFor.first)
+                            Toast.makeText(
+                                context,
+                                if (stopped) "Alarm stopped ⏹" else "Stop failed — check connection",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            wakeStopBusy = false
+                            if (stopped) {
+                                wakeBlast = null
+                                wakeStopFor = null
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (wakeStopBusy) "Stopping…" else "Stop it")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { wakeStopFor = null }) {
+                    Text("Leave it ringing")
                 }
             }
         )
@@ -501,6 +567,7 @@ private fun MembersList(
     myLatLng: Pair<Double, Double>?,
     latestCheckins: Map<String, Checkin>,
     myUid: String?,
+    blastingUid: String?,
     onCheckin: (String) -> Unit,
     onWake: (String, String) -> Unit,
     onFocus: (String) -> Unit
@@ -542,6 +609,7 @@ private fun MembersList(
                     myLatLng = myLatLng,
                     checkin = latestCheckins[uid],
                     showWake = uid != myUid,
+                    blasting = uid == blastingUid,
                     onWake = { onWake(uid, memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Family member") },
                     onFocus = { onFocus(uid) }
                 )
@@ -558,6 +626,7 @@ private fun MemberRow(
     myLatLng: Pair<Double, Double>?,
     checkin: Checkin?,
     showWake: Boolean,
+    blasting: Boolean,
     onWake: () -> Unit,
     onFocus: () -> Unit
 ) {
@@ -621,7 +690,7 @@ private fun MemberRow(
             }
             if (showWake) {
                 TextButton(onClick = onWake) {
-                    Text("⏰")
+                    Text(if (blasting) "⏹" else "⏰")
                 }
             }
             if (location != null) {
