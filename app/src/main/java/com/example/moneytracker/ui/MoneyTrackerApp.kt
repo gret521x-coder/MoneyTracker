@@ -21,6 +21,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
@@ -162,7 +163,7 @@ fun MoneyTrackerApp(
             TopAppBar(
                 title = {
                     Column {
-                        Text(if (selectedTab == 0) "Family" else "Money", fontWeight = FontWeight.Bold)
+                        Text(when (selectedTab) { 0 -> "Family" 1 -> "Money" else -> "AI Buddy" }, fontWeight = FontWeight.Bold)
                         Text(
                             "Money and family, in focus",
                             style = MaterialTheme.typography.bodySmall,
@@ -264,10 +265,16 @@ fun MoneyTrackerApp(
                     icon = { Icon(Icons.Filled.Home, contentDescription = "Money") },
                     label = { Text("Money") }
                 )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = "AI Buddy") },
+                    label = { Text("AI") }
+                )
             }
         },
         floatingActionButton = {
-            if (selectedTab != 0) ExtendedFloatingActionButton(
+            if (selectedTab == 1) ExtendedFloatingActionButton(
                 onClick = {
                     editingTransaction = null
                     showTransactionDialog = true
@@ -282,11 +289,11 @@ fun MoneyTrackerApp(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (selectedTab != 0) FamilyBar(session = session)
+            if (selectedTab == 1) FamilyBar(session = session)
             Box(modifier = Modifier.weight(1f)) {
                 if (selectedTab == 0) {
                     FamilyScreen(session = session)
-                } else {
+                } else if (selectedTab == 1) {
                     MoneySection(
                         state = state,
                         onShiftMonth = viewModel::shiftMonth,
@@ -312,6 +319,8 @@ fun MoneyTrackerApp(
                             scope.launch { FamilySync.markBillPaid(bill.id) }
                         }
                     )
+                } else {
+                    AiScreen(state = state)
                 }
             }
         }
