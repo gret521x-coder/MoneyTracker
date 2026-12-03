@@ -53,6 +53,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.moneytracker.BuildConfig
+import com.example.moneytracker.sync.HistoryPoint
 import com.example.moneytracker.sync.MemberLocation
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.cachemanager.CacheManager
@@ -179,6 +180,32 @@ private val trailColors = listOf(
 private fun trailColorFor(uid: String): Int =
     trailColors[(uid.hashCode() and Int.MAX_VALUE) % trailColors.size]
 
+/** Trail point with timestamp, so gaps split instead of drawing city slashes. */
+private data class TrailPt(val point: GeoPoint, val at: Long)
+
+/**
+ * Splits breadcrumbs into drawable segments. Consecutive points joined
+ * across a teleport/time gap become separate segments instead of one
+ * insane straight line across the city.
+ */
+private fun splitGaps(pts: List<TrailPt>, maxGapM: Double, maxGapMs: Long): List<List<GeoPoint>> {
+    if (pts.size < 2) return emptyList()
+    val segments = mutableListOf<MutableList<GeoPoint>>()
+    var current = mutableListOf(pts[0].point)
+    for (i in 1 until pts.size) {
+        val gapM = pts[i - 1].point.distanceToAsDouble(pts[i].point)
+        val gapMs = pts[i].at - pts[i - 1].at
+        if (gapM > maxGapM || gapMs > maxGapMs || gapMs < 0) {
+            if (current.size >= 2) segments.add(current)
+            current = mutableListOf(pts[i].point)
+        } else {
+            current.add(pts[i].point)
+        }
+    }
+    if (current.size >= 2) segments.add(current)
+    return segments
+}
+
 /** Circular white-bordered pin bitmap from a square photo bitmap. */
 private fun circlePinBitmap(context: Context, bmp: Bitmap): Bitmap {
     val density = context.resources.displayMetrics.density
@@ -295,7 +322,7 @@ fun FamilyMap(
     photos: Map<String, Bitmap> = emptyMap(),
     selfPhoto: Bitmap? = null,
     myUid: String? = null,
-    dayTrails: Map<String, List<GeoPoint>> = emptyMap(),
+    dayTrails: Map<String, List<HistoryPoint>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -315,7 +342,7 @@ fun FamilyMap(
     var cacheMgr by remember { mutableStateOf<CacheManager?>(null) }
 
     // Live-movement state (local only — trails live for this session).
-    val trails = remember { mutableMapOf<String, MutableList<GeoPoint>>() }
+    val trails = remember { mutableMapOf<String, MutableList<TrailPt>>() }
     val shownPos = remember { mutableMapOf<String, GeoPoint>() }
     val animators = remember { mutableMapOf<String, ValueAnimator>() }
     val pinDrawables = remember { mutableMapOf<String, Pair<String, Drawable>>() }
@@ -516,10 +543,12 @@ fun FamilyMap(
                 for ((uid, loc) in locations) {
                     val point = GeoPoint(loc.lat, loc.lng)
                     points.add(point)
-                    // Breadcrumb trail (session-local).
+                    // Breadcrumb trail (session-local): 10 m min spacing kills
+                    // GPS jitter; timestamps let rendering split gaps.
                     val trail = trails.getOrPut(uid) { mutableListOf() }
-                    if (trail.lastOrNull() != point) {
-                        trail.add(point)
+                    val lastPt = trail.lastOrNull()?.point
+                    if (lastPt == null || lastPt.distanceToAsDouble(point) > 10.0) {
+                        trail.add(TrailPt(point, loc.updatedAt))
                         while (trail.size > TRAIL_MAX_POINTS) trail.removeAt(0)
                     }
                     val battery = if (loc.battery in 0..100) " · 🔋${loc.battery}%" else ""
@@ -540,24 +569,31 @@ fun FamilyMap(
                 }
                 // Today's persisted trails (from history) under the live session trails.
                 for ((uid, dayTrail) in dayTrails) {
-                    if (dayTrail.size < 2) continue
-                    val dayLine = Polyline().apply {
-                        setPoints(dayTrail)
-                        outlinePaint.color = trailColorFor(uid)
-                        outlinePaint.alpha = 110
-                        outlinePaint.strokeWidth = 7f
+                    val segs = splitGaps(
+                        dayTrail.map { TrailPt(GeoPoint(it.lat, it.lng), it.at) },
+                        500.0, 10 * 60_000L
+                    )
+                    for (seg in segs) {
+                        val dayLine = Polyline().apply {
+                            setPoints(seg)
+                            outlinePaint.color = trailColorFor(uid)
+                            outlinePaint.alpha = 110
+                            outlinePaint.strokeWidth = 7f
+                        }
+                        map.overlays.add(0, dayLine)
                     }
-                    map.overlays.add(0, dayLine)
                 }
                 // Draw trails under the pins.
                 for ((uid, trail) in trails) {
-                    if (trail.size < 2 || !locations.containsKey(uid)) continue
-                    val line = Polyline().apply {
-                        setPoints(trail.toList())
-                        outlinePaint.color = trailColorFor(uid)
-                        outlinePaint.strokeWidth = 10f
+                    if (!locations.containsKey(uid)) continue
+                    for (seg in splitGaps(trail, 300.0, 5 * 60_000L)) {
+                        val line = Polyline().apply {
+                            setPoints(seg)
+                            outlinePaint.color = trailColorFor(uid)
+                            outlinePaint.strokeWidth = 10f
+                        }
+                        map.overlays.add(0, line)
                     }
-                    map.overlays.add(0, line)
                 }
                 map.invalidate()
                 if (focusSeq != lastFocusSeq) {

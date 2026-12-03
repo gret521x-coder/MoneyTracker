@@ -74,6 +74,7 @@ class LocationShareService : Service() {
             val loc = result.lastLocation ?: return
             scope.launch {
                 val battery = FamilySync.deviceBattery(this@LocationShareService)
+                val accuracy = if (loc.hasAccuracy()) loc.accuracy else -1f
                 var speed = if (loc.hasSpeed()) loc.speed else -1f
                 if (speed < 0) {
                     // Fix carries no speed (common on balanced-power fixes):
@@ -110,7 +111,7 @@ class LocationShareService : Service() {
                 } else if (inferred != null) {
                     FamilySync.setMoving(svc, inferred != "still")
                 }
-                FamilySync.publishLocation(loc.latitude, loc.longitude, battery, speed, inferred)
+                FamilySync.publishLocation(loc.latitude, loc.longitude, battery, speed, inferred, accuracy)
                 checkArrivals(loc.latitude, loc.longitude)
                 checkBatteryAlert(battery)
             }
