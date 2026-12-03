@@ -70,7 +70,8 @@ fun AccountDialog(
     val sharing by FamilySync.sharingEnabled.collectAsState()
     val myPhotoBmp = remember(photos) {
         runCatching {
-            val b64 = photos[user?.uid] ?: return@runCatching null
+            val uid = user?.uid ?: return@runCatching null
+            val b64 = photos[uid] ?: return@runCatching null
             val bytes = Base64.decode(b64, Base64.DEFAULT)
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         }.getOrNull()
