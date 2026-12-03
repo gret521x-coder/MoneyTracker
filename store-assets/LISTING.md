@@ -65,6 +65,7 @@ FEATURES
 • Stats tab: weekly leaderboard, per-member km/time, recent drives
 • AI recut for Dec 2026 models (2.5 → 3.5/3.8) + dead-model migration
 • Eater of Dreams mode: dual-stream max blast + voice shouts for waker tablets
+• Money glow-up: budget bar in hero, slim payday banner, 2-line rows, totals, quick amounts
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

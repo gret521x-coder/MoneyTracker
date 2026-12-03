@@ -690,8 +690,8 @@ private fun Dashboard(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             val hour = LocalTime.now().hour
@@ -724,7 +724,7 @@ private fun Dashboard(
                 Column {
                     Text(
                         "$greet 👋",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -758,7 +758,7 @@ private fun Dashboard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -785,84 +785,85 @@ private fun Dashboard(
                             )
                         }
                     }
-                }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Monthly budget", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    val budget = state.budget
-                    if (budget != null && budget > 0) {
-                        Text("Spending limit", style = MaterialTheme.typography.bodySmall)
-                        Text(money(budget), style = MaterialTheme.typography.headlineSmall)
+                    val budgetAmt = state.budget
+                    if (budgetAmt != null && budgetAmt > 0) {
                         Spacer(Modifier.height(12.dp))
                         LinearProgressIndicator(
-                            progress = {
-                                (state.expenses.toFloat() / budget.toFloat()).coerceIn(0f, 1f)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text("${money(state.expenses)} of ${money(budget)} spent")
-                        if (state.expenses >= budget) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "You've reached your limit.",
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    } else {
-                        Text("Set a spending limit for this month.")
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = onSetBudget) {
-                        Text("Set limit")
-                    }
-                }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Payday", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    if (payday == null) {
-                        Text("Tell me your salary schedule and insights get smarter.")
-                    } else {
-                        val spent = spentSinceCutoff(state.allTransactions, payday.last)
-                        Text(
-                            if (payday.daysUntil == 0) "🎉 Payday today (${payday.label})!"
-                            else "💰 ${formatPayday(payday.next)} · ${payday.daysUntil} days to go",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold
+                            progress = { (state.expenses.toFloat() / budgetAmt.toFloat()).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.3f)
                         )
                         Spacer(Modifier.height(4.dp))
-                        Text("Spent since ${formatPayday(payday.last)}: ${money(spent)}")
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = onSetPayday) {
-                        Text(if (payday == null) "Set payday" else "Edit payday")
+                        Text(
+                            "${money(state.expenses)} of ${money(budgetAmt)}" +
+                                if (state.expenses >= budgetAmt) " · over limit!" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(onClick = onSetBudget) {
+                            Text("Set a spending limit →", color = MaterialTheme.colorScheme.onPrimary)
+                        }
                     }
                 }
             }
         }
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("💰", style = MaterialTheme.typography.headlineSmall)
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (payday == null) {
+                            Text("Set your payday", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Smarter insights await",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            val spent = spentSinceCutoff(state.allTransactions, payday.last)
+                            Text(
+                                if (payday.daysUntil == 0) "🎉 Payday today (${payday.label})!"
+                                else "${formatPayday(payday.next)} · ${payday.daysUntil} days to go",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                "Spent ${money(spent)} since ${formatPayday(payday.last)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    IconButton(onClick = onSetPayday) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit payday")
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
                     Text("Spending by category", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     CategoryDonut(expenses = state.categoryExpenses)
                 }
             }
         }
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(12.dp)) {
                     Text("Spending by member", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     val mine = FamilySync.ownerName()
                     val byMember = state.monthlyTransactions
                         .filter { it.type == TYPE_EXPENSE }
@@ -891,7 +892,7 @@ private fun Dashboard(
                                 modifier = Modifier.fillMaxWidth(),
                                 color = chartColors[index % chartColors.size]
                             )
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(8.dp))
                         }
                     }
                 }
@@ -899,7 +900,7 @@ private fun Dashboard(
         }
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "Recent expenses",
@@ -1027,7 +1028,7 @@ private fun CategoryDonut(expenses: Map<String, Long>) {
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(140.dp)) {
+            Canvas(modifier = Modifier.size(120.dp)) {
                 var start = -90f
                 slices.forEach { (_, amount, color) ->
                     val sweep = amount.toFloat() / total.toFloat() * 360f
@@ -1106,12 +1107,20 @@ private fun History(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "All transactions, all time",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "All transactions, all time",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                val fOut = filtered.filter { it.type == TYPE_EXPENSE }.sumOf { it.amountCentavos }
+                val fIn = filtered.filter { it.type == TYPE_INCOME }.sumOf { it.amountCentavos }
+                Text(
+                    "${filtered.size} items · ${money(fIn)} in · ${money(fOut)} out",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             FilterMenu(
                 selectedType = typeFilter,
                 selectedCategory = categoryFilter,
@@ -1253,25 +1262,20 @@ private fun TransactionRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(transaction.category, fontWeight = FontWeight.SemiBold)
-                if (transaction.owner.isNotBlank()) {
-                    Text(
-                        "Added by ${transaction.owner}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                if (transaction.note.isNotBlank()) {
-                    Text(
-                        transaction.note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 Text(
-                    dateFormat.format(LocalDate.ofEpochDay(transaction.epochDay)),
+                    transaction.category +
+                        (transaction.note.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+                Text(
+                    listOf(
+                        transaction.owner.takeIf { it.isNotBlank() },
+                        dateFormat.format(LocalDate.ofEpochDay(transaction.epochDay))
+                    ).filterNotNull().joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
             Text(
@@ -1342,6 +1346,19 @@ private fun TransactionDialog(
                     },
                     singleLine = true
                 )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(50L, 100L, 500L, 1000L).forEach { q ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                val cur = parseAmount(amountText) ?: 0L
+                                amountText = centavosToInput(cur + q * 100L)
+                            },
+                            label = { Text("+$q") }
+                        )
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
