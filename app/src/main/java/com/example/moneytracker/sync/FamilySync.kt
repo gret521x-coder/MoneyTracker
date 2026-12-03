@@ -1202,7 +1202,7 @@ object FamilySync {
         return runCatching {
             val snap = driveEventsCol()
                 .orderBy("at", com.google.firebase.firestore.Query.Direction.DESCENDING)
-                .limit(limit).get().await()
+                .limit(limit.toLong()).get().await()
             snap.documents.mapNotNull { d ->
                 val data = d.data ?: return@mapNotNull null
                 DriveEvent(
