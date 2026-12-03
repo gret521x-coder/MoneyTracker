@@ -477,6 +477,13 @@ fun FamilyMap(
                 modifier = Modifier.clickable {
                     style = style.next()
                     saveMapStyle(context, style)
+                    if (offlineMode) {
+                        Toast.makeText(
+                            context,
+                            "Offline mode: only cached ${style.displayName} tiles will show",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             ) {
                 Text(
