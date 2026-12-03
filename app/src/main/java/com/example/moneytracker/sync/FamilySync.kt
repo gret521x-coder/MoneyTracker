@@ -129,6 +129,7 @@ object FamilySync {
     private const val KEY_FAMILY = "family_id"
     private const val KEY_OWNER = "owner_name"
     private const val KEY_SHARING = "sharing_on"
+    private const val KEY_SHIELD = "shield_on"
     private const val KEY_KNOWN_TX = "known_tx_ids"
     private const val KEY_KNOWN_BUDGET = "known_budget_ids"
     private const val KEY_PENDING = "pending_deletes"
@@ -340,6 +341,13 @@ object FamilySync {
 
     // ---------- member location sharing ----------
 
+    /** Alarm Shield: local-only opt-out from incoming wake-up alarms. Never synced. */
+    fun isShieldOn(): Boolean = prefs().getBoolean(KEY_SHIELD, false)
+
+    fun setShieldOn(on: Boolean) {
+        prefs().edit().putBoolean(KEY_SHIELD, on).apply()
+    }
+
     fun setSharing(context: Context, on: Boolean) {
         if (on && !ready()) {
             prefs().edit().putBoolean(KEY_SHARING, false).apply()
@@ -518,6 +526,34 @@ object FamilySync {
                 .setContentTitle(if (kind == "left") "\uD83D\uDC4B $name left $place" else "\uD83D\uDCCD $name arrived at $place")
                 .setContentText("Tap to open the family map.")
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(System.currentTimeMillis().toInt(), notification)
+        }
+    }
+
+    private fun showShieldNotification(fromName: String) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    "shield",
+                    "Alarm Shield",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                app, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val who = fromName.ifBlank { "Someone" }
+            val notification = NotificationCompat.Builder(app, "shield")
+                .setContentTitle("Blocked a wake-up from $who")
+                .setContentText("Your shield ate it. Sweet dreams.")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentIntent(pending)
                 .setAutoCancel(true)
                 .build()
@@ -1297,10 +1333,19 @@ object FamilySync {
                 }.maxByOrNull { it.at }
                 val doneId = prefs().getString(KEY_ALARM_DONE, null)
                 if (best != null && best.id != doneId && best.fromUid != meUid) {
-                    // No "handled" mark here on purpose: if the process is
-                    // force-killed mid-alarm, the restart re-blasts instead
-                    // of letting the sleeper escape.
-                    _incomingAlarm.value = best
+                    if (prefs().getBoolean(KEY_SHIELD, false)) {
+                        // Shield up: eat the alarm silently. Delete the doc so
+                        // nothing re-blasts, mark done, tip the owner.
+                        scope.launch {
+                            acknowledgeAlarm(best.id)
+                            showShieldNotification(best.fromName)
+                        }
+                    } else {
+                        // No "handled" mark here on purpose: if the process is
+                        // force-killed mid-alarm, the restart re-blasts instead
+                        // of letting the sleeper escape.
+                        _incomingAlarm.value = best
+                    }
                 } else if (best == null) {
                     _incomingAlarm.value = null
                 }
