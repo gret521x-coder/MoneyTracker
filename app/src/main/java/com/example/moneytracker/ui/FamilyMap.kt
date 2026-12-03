@@ -29,7 +29,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
@@ -659,6 +661,16 @@ fun FamilyMap(
                 .align(Alignment.BottomEnd)
                 .padding(12.dp)
         ) {
+            SmallFloatingActionButton(
+                onClick = { mapRef?.controller?.zoomIn() }
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "Zoom in")
+            }
+            SmallFloatingActionButton(
+                onClick = { mapRef?.controller?.zoomOut() }
+            ) {
+                Icon(Icons.Filled.Remove, contentDescription = "Zoom out")
+            }
             SmallFloatingActionButton(
                 onClick = {
                     val map = mapRef ?: return@SmallFloatingActionButton

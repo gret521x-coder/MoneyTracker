@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -40,6 +41,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -294,12 +296,44 @@ fun FamilyScreen(session: SessionViewModel) {
                 }
             }
         }
-        Card(
+        val myName = (me?.displayName ?: memberNames[me?.uid] ?: "").substringBefore(" ")
+        val liveCount = locations.values.count {
+            System.currentTimeMillis() - it.updatedAt < 60_000L
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Avatar(
+                name = myName.ifBlank { "Me" },
+                photo = me?.uid?.let { photoBitmaps[it] },
+                sizeDp = 44
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Hi, ${myName.ifBlank { "there" }} 👋",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    if (memberUids.isEmpty()) "Set up your family to begin"
+                    else "🟢 $liveCount of ${memberUids.size} live",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1.7f)
+                .weight(1.9f)
         ) {
-            FamilyMap(
+            Card(
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(24.dp)
+            ) {
+                FamilyMap(
                 locations = locations,
                 names = memberNames,
                 focus = focusPoint ?: focusUid?.let { locations[it] },
@@ -308,7 +342,18 @@ fun FamilyScreen(session: SessionViewModel) {
                 selfPhoto = me?.uid?.let { photoBitmaps[it] },
                 dayTrails = dayTrails,
                 modifier = Modifier.fillMaxSize()
-            )
+                )
+            }
+            ExtendedFloatingActionButton(
+                onClick = { showSosConfirm = true },
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp)
+            ) {
+                Text("🆘 SOS")
+            }
         }
 
         Row(
@@ -340,15 +385,6 @@ fun FamilyScreen(session: SessionViewModel) {
                 onClick = { subTab = 4 },
                 label = { Text("Polls") }
             )
-            Button(
-                onClick = { showSosConfirm = true },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
-                )
-            ) {
-                Text("🆘 SOS")
-            }
         }
 
         Box(
