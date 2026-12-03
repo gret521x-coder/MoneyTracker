@@ -1,11 +1,13 @@
 package com.example.moneytracker.tracking
 
+import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.location.Location
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -13,6 +15,7 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.moneytracker.sync.FamilySync
+import com.example.moneytracker.sync.Place
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -66,14 +69,44 @@ class LocationShareService : Service() {
             val loc = result.lastLocation ?: return
             scope.launch {
                 FamilySync.publishLocation(loc.latitude, loc.longitude, FamilySync.deviceBattery(this@LocationShareService))
+                checkArrivals(loc.latitude, loc.longitude)
             }
         }
     }
 
+    private fun geoPrefs() = getSharedPreferences("geo_fence", Context.MODE_PRIVATE)
+
+    /** Publisher-side geofence: arriving at a saved place alerts the family. */
+    private fun checkArrivals(lat: Double, lng: Double) {
+        if (placesCache.isEmpty()) return
+        val results = FloatArray(1)
+        val inside = placesCache.filter { place ->
+            Location.distanceBetween(lat, lng, place.lat, place.lng, results)
+            results[0] <= place.radius
+        }.map { it.id }.toSet()
+        val entered = inside - insideNow
+        if (entered.isNotEmpty()) {
+            insideNow = inside.toMutableSet()
+            geoPrefs().edit().putStringSet("inside", insideNow).apply()
+            scope.launch {
+                entered.forEach { id ->
+                    placesCache.find { it.id == id }?.let { FamilySync.publishArrival(it.id, it.name) }
+                }
+            }
+        } else if (inside != insideNow) {
+            insideNow = inside.toMutableSet()
+            geoPrefs().edit().putStringSet("inside", insideNow).apply()
+        }
+    }
+
     private var movingProfile = false
+    private var placesCache: List<Place> = emptyList()
+    private var insideNow: MutableSet<String> = mutableSetOf()
+    private var collectingPlaces = false
 
     override fun onCreate() {
         super.onCreate()
+        insideNow = geoPrefs().getStringSet("inside", emptySet())?.toMutableSet() ?: mutableSetOf()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
             NotificationChannel(
@@ -97,6 +130,14 @@ class LocationShareService : Service() {
             )
         } else {
             startForeground(NOTIF_ID, notification)
+        }
+        runCatching {
+            FamilySync.init(application as Application)
+            FamilySync.start()
+        }
+        if (!collectingPlaces) {
+            collectingPlaces = true
+            scope.launch { FamilySync.places.collect { placesCache = it } }
         }
         startUpdates()
         return START_STICKY

@@ -1,14 +1,16 @@
 package com.example.moneytracker.ui
 
-import android.Manifest
+import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.location.Geocoder
 import android.location.Location
 import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.util.Base64
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +24,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,59 +42,60 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.example.moneytracker.sync.FamilySync
+import com.example.moneytracker.sync.HistoryPoint
 import com.example.moneytracker.sync.MemberLocation
+import com.example.moneytracker.sync.Place
 import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 fun FamilyScreen(session: SessionViewModel) {
     val context = LocalContext.current
     val familyId by session.familyId.collectAsState()
-    val sharing by FamilySync.sharingEnabled.collectAsState()
     val memberUids by FamilySync.memberUids.collectAsState()
     val memberNames by FamilySync.memberNames.collectAsState()
     val locations by FamilySync.memberLocations.collectAsState()
+    val places by FamilySync.places.collectAsState()
+    val photos by FamilySync.photos.collectAsState()
     var myLatLng by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places
 
-    // Tap a member card to center the map on them.
+    // Tap a member card (or history row) to center the map on them.
     var focusUid by remember { mutableStateOf<String?>(null) }
+    var focusPoint by remember { mutableStateOf<MemberLocation?>(null) }
     var focusSeq by remember { mutableIntStateOf(0) }
 
-    fun hasLocationPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context, Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.ACCESS_COARSE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) FamilySync.setSharing(context, true)
+    val photoBitmaps = remember(photos) {
+        photos.mapNotNull { (uid, b64) -> decodePhoto(b64)?.let { uid to it } }.toMap()
     }
 
     // One-shot own position for "X km away" labels.
     LaunchedEffect(familyId) {
-        if (hasLocationPermission()) {
-            runCatching {
-                val loc = LocationServices.getFusedLocationProviderClient(context)
-                    .lastLocation.await()
-                if (loc != null) myLatLng = loc.latitude to loc.longitude
-            }
+        runCatching {
+            val loc = LocationServices.getFusedLocationProviderClient(context)
+                .lastLocation.await()
+            if (loc != null) myLatLng = loc.latitude to loc.longitude
         }
     }
 
@@ -108,85 +118,96 @@ fun FamilyScreen(session: SessionViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Share my location", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "While ON, your family sees where you are — even with the app closed. Your last spot stays visible when you turn it off.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = sharing,
-                        onCheckedChange = { on ->
-                            if (!on) {
-                                FamilySync.setSharing(context, false)
-                            } else if (hasLocationPermission()) {
-                                FamilySync.setSharing(context, true)
-                            } else {
-                                val perms = mutableListOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                )
-                                if (Build.VERSION.SDK_INT >= 29) {
-                                    perms.add(Manifest.permission.ACTIVITY_RECOGNITION)
-                                }
-                                if (Build.VERSION.SDK_INT >= 33) {
-                                    perms.add(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                                permissionLauncher.launch(perms.toTypedArray())
-                            }
-                        }
-                    )
-                }
-            }
-        }
-
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1.5f)
+                .weight(1.7f)
         ) {
             FamilyMap(
                 locations = locations,
                 names = memberNames,
-                focus = focusUid?.let { locations[it] },
+                focus = focusPoint ?: focusUid?.let { locations[it] },
                 focusSeq = focusSeq,
+                photos = photoBitmaps,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        Text(
-            "Family members (${memberUids.size})",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        LazyColumn(
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = subTab == 0,
+                onClick = { subTab = 0 },
+                label = { Text("Members (${memberUids.size})") }
+            )
+            FilterChip(
+                selected = subTab == 1,
+                onClick = { subTab = 1 },
+                label = { Text("History") }
+            )
+            FilterChip(
+                selected = subTab == 2,
+                onClick = { subTab = 2 },
+                label = { Text("Places (${places.size})") }
+            )
+        }
+
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .weight(1f)
         ) {
-            if (memberUids.isEmpty()) {
-                item { Text("No members yet.") }
-            } else {
-                items(memberUids, key = { it }) { uid ->
-                    MemberRow(
-                        name = memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Family member",
-                        location = locations[uid],
-                        myLatLng = myLatLng,
-                        onFocus = {
-                            focusUid = uid
-                            focusSeq++
-                        }
-                    )
-                }
+            when (subTab) {
+                0 -> MembersList(
+                    memberUids = memberUids,
+                    memberNames = memberNames,
+                    locations = locations,
+                    photoBitmaps = photoBitmaps,
+                    myLatLng = myLatLng,
+                    onFocus = { uid ->
+                        focusPoint = null
+                        focusUid = uid
+                        focusSeq++
+                    }
+                )
+                1 -> HistoryPanel(
+                    memberUids = memberUids,
+                    memberNames = memberNames,
+                    onFocusPoint = { point ->
+                        focusUid = null
+                        focusPoint = point
+                        focusSeq++
+                    }
+                )
+                else -> PlacesPanel(places = places)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MembersList(
+    memberUids: List<String>,
+    memberNames: Map<String, String>,
+    locations: Map<String, MemberLocation>,
+    photoBitmaps: Map<String, Bitmap>,
+    myLatLng: Pair<Double, Double>?,
+    onFocus: (String) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (memberUids.isEmpty()) {
+            item { Text("No members yet.") }
+        } else {
+            items(memberUids, key = { it }) { uid ->
+                MemberRow(
+                    name = memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Family member",
+                    location = locations[uid],
+                    photo = photoBitmaps[uid],
+                    myLatLng = myLatLng,
+                    onFocus = { onFocus(uid) }
+                )
             }
         }
     }
@@ -196,6 +217,7 @@ fun FamilyScreen(session: SessionViewModel) {
 private fun MemberRow(
     name: String,
     location: MemberLocation?,
+    photo: Bitmap?,
     myLatLng: Pair<Double, Double>?,
     onFocus: () -> Unit
 ) {
@@ -210,23 +232,7 @@ private fun MemberRow(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Avatar: initial letter in a theme-colored circle.
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        CircleShape
-                    )
-            ) {
-                Text(
-                    name.trim().firstOrNull()?.uppercase() ?: "•",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
+            Avatar(name = name, photo = photo, sizeDp = 48)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(name, fontWeight = FontWeight.SemiBold)
@@ -279,6 +285,276 @@ private fun MemberRow(
         }
     }
 }
+
+@Composable
+private fun Avatar(name: String, photo: Bitmap?, sizeDp: Int) {
+    if (photo != null) {
+        Image(
+            photo.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(CircleShape)
+        )
+    } else {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .background(
+                    MaterialTheme.colorScheme.primaryContainer,
+                    CircleShape
+                )
+        ) {
+            Text(
+                name.trim().firstOrNull()?.uppercase() ?: "•",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryPanel(
+    memberUids: List<String>,
+    memberNames: Map<String, String>,
+    onFocusPoint: (MemberLocation) -> Unit
+) {
+    val context = LocalContext.current
+    var selectedUid by remember(memberUids) { mutableStateOf(memberUids.firstOrNull()) }
+    var points by remember { mutableStateOf<List<HistoryPoint>?>(null) }
+    val geoLabels = remember { mutableStateMapOf<String, String>() }
+
+    LaunchedEffect(selectedUid) {
+        val uid = selectedUid
+        points = null
+        if (uid != null) {
+            points = FamilySync.getHistory(uid)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            memberUids.forEach { uid ->
+                FilterChip(
+                    selected = selectedUid == uid,
+                    onClick = { selectedUid = uid },
+                    label = { Text(memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Member") }
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        val loaded = points
+        when {
+            selectedUid == null -> Text("No members yet.")
+            loaded == null -> Text(
+                "Loading…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            loaded.isEmpty() -> Text(
+                "No history yet — keep sharing and check back.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(loaded, key = { it.at }) { p ->
+                    val key = "${p.lat},${p.lng}"
+                    LaunchedEffect(key) {
+                        if (!geoLabels.containsKey(key)) {
+                            geoLabels[key] = geocodeLabel(context, p.lat, p.lng)
+                        }
+                    }
+                    Card(
+                        onClick = {
+                            onFocusPoint(
+                                MemberLocation(
+                                    uid = selectedUid!!,
+                                    name = memberNames[selectedUid] ?: "",
+                                    lat = p.lat,
+                                    lng = p.lng,
+                                    updatedAt = p.at,
+                                    activity = p.activity,
+                                    battery = p.battery
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(
+                                "${activityEmoji(p.activity)}${fmtTime(p.at)}",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                geoLabels[key] ?: key,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlacesPanel(places: List<Place>) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showForm by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var radius by remember { mutableIntStateOf(200) }
+    var saving by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Text(
+                "When YOU arrive at a saved place, your family gets notified. Keep sharing ON.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        items(places, key = { it.id }) { place ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("📍 ${place.name}", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "±${place.radius} m",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                runCatching { FamilySync.deletePlace(place.id) }
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Delete place")
+                    }
+                }
+            }
+        }
+        if (showForm) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            label = { Text("Place name (Home, School…)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(100, 200, 500).forEach { r ->
+                                FilterChip(
+                                    selected = radius == r,
+                                    onClick = { radius = r },
+                                    label = { Text("±${r} m") }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Uses your current location.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (message != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                message!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = !saving,
+                                onClick = {
+                                    scope.launch {
+                                        saving = true
+                                        message = null
+                                        runCatching {
+                                            if (name.isBlank()) throw IllegalStateException("Name the place first")
+                                            val loc = LocationServices.getFusedLocationProviderClient(context)
+                                                .lastLocation.await()
+                                                ?: throw IllegalStateException("No location yet — turn sharing on first")
+                                            FamilySync.addPlace(name.trim(), loc.latitude, loc.longitude, radius)
+                                            name = ""
+                                            showForm = false
+                                        }.onFailure { message = it.message }
+                                        saving = false
+                                    }
+                                }
+                            ) {
+                                Text(if (saving) "Saving…" else "Save here")
+                            }
+                            TextButton(onClick = { showForm = false }) {
+                                Text("Cancel")
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                Button(onClick = { showForm = true }) {
+                    Text("＋ Add this place")
+                }
+            }
+        }
+    }
+}
+
+private fun decodePhoto(b64: String): Bitmap? = runCatching {
+    val bytes = Base64.decode(b64, Base64.DEFAULT)
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+}.getOrNull()
+
+private suspend fun geocodeLabel(context: Context, lat: Double, lng: Double): String {
+    val fallback = String.format(Locale.US, "%.4f, %.4f", lat, lng)
+    return withContext(Dispatchers.IO) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            val results = Geocoder(context, Locale.getDefault())
+                .getFromLocation(lat, lng, 1) ?: emptyList()
+            val a = results.firstOrNull() ?: return@runCatching fallback
+            val street = a.thoroughfare ?: a.subLocality ?: ""
+            val area = a.locality ?: a.adminArea ?: ""
+            listOf(street, area).filter { it.isNotBlank() }.joinToString(", ").ifBlank { fallback }
+        }.getOrDefault(fallback)
+    }
+}
+
+private fun fmtTime(at: Long): String = runCatching {
+    DateTimeFormatter.ofPattern("MMM d · h:mm a", Locale.US).format(
+        Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
+    )
+}.getOrDefault("")
 
 private fun batteryText(battery: Int): String? =
     if (battery in 0..100) "🔋 $battery%" else null
