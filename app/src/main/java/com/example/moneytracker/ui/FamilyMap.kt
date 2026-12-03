@@ -2,6 +2,7 @@ package com.example.moneytracker.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
+import kotlin.math.roundToInt
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -195,6 +196,78 @@ private fun circlePinBitmap(context: Context, bmp: Bitmap): Bitmap {
 private fun circlePinDrawable(context: Context, bmp: Bitmap): Drawable =
     BitmapDrawable(context.resources, circlePinBitmap(context, bmp))
 
+/** Pill text for the live activity badge (empty = unknown activity, no pill). */
+private fun badgeLabel(activity: String, kmh: Int): String {
+    val speed = if (kmh >= 0) " $kmh km/h" else ""
+    return when (activity) {
+        "driving" -> "\uD83D\uDE97$speed"
+        "walking" -> "\uD83D\uDEB6$speed"
+        "running" -> "\uD83C\uDFC3$speed"
+        "cycling" -> "\uD83D\uDEB4$speed"
+        "still" -> "\uD83E\uDDCD Still"
+        else -> ""
+    }
+}
+
+/** Purple dot pin (avatar-style fallback when the member has no photo). */
+private fun dotPinBitmap(context: Context, sizePx: Int): Bitmap {
+    val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f, paint)
+    paint.color = 0xFF6750A4.toInt()
+    val border = 3 * context.resources.displayMetrics.density
+    canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f - border, paint)
+    return out
+}
+
+/**
+ * Life360-style marker: a white pill with activity emoji + speed floating
+ * above the member's photo circle (or a purple dot when no photo).
+ */
+private fun activityBadgeDrawable(
+    context: Context,
+    photo: Bitmap?,
+    activity: String,
+    kmh: Int
+): Drawable {
+    val density = context.resources.displayMetrics.density
+    val pinSize = (56 * density).toInt().coerceAtLeast(1)
+    val label = badgeLabel(activity, kmh)
+    if (label.isBlank()) {
+        if (photo != null) return circlePinDrawable(context, photo)
+        return BitmapDrawable(context.resources, dotPinBitmap(context, pinSize))
+    }
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 13 * density
+        color = android.graphics.Color.BLACK
+        textAlign = Paint.Align.CENTER
+    }
+    val pillW = textPaint.measureText(label) + 20 * density
+    val pillH = 28 * density
+    val gap = 5 * density
+    val w = maxOf(pillW.toInt(), pinSize)
+    val h = (pillH + gap + pinSize).toInt()
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val pillLeft = (w - pillW) / 2f
+    val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+    }
+    canvas.drawRoundRect(pillLeft, 0f, pillLeft + pillW, pillH, pillH / 2f, pillH / 2f, pillPaint)
+    val baseline = pillH / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
+    canvas.drawText(label, w / 2f, baseline, textPaint)
+    val pinTop = pillH + gap
+    val pinBmp = if (photo != null) {
+        circlePinBitmap(context, photo)
+    } else {
+        dotPinBitmap(context, pinSize)
+    }
+    canvas.drawBitmap(pinBmp, (w - pinBmp.width) / 2f, pinTop, null)
+    return BitmapDrawable(context.resources, out)
+}
+
 /**
  * Interactive family map (free basemaps — no API key).
  * Shows every sharing member as a tappable pin, with smooth live movement
@@ -234,7 +307,7 @@ fun FamilyMap(
     val trails = remember { mutableMapOf<String, MutableList<GeoPoint>>() }
     val shownPos = remember { mutableMapOf<String, GeoPoint>() }
     val animators = remember { mutableMapOf<String, ValueAnimator>() }
-    val pinDrawables = remember { mutableMapOf<String, Pair<Bitmap, Drawable>>() }
+    val pinDrawables = remember { mutableMapOf<String, Pair<String, Drawable>>() }
     var lastSelfPhoto by remember { mutableStateOf<Bitmap?>(null) }
 
     fun fitAll(map: MapView, points: List<GeoPoint>) {
@@ -248,13 +321,16 @@ fun FamilyMap(
         }
     }
 
-    /** Circular Life360-style pin with the member's photo (cached). */
-    fun photoPin(uid: String): Drawable? {
-        val bmp = photos[uid] ?: return null
+    /** Life360-style pin: activity + speed pill above the photo (cached by content). */
+    fun badgePin(uid: String, loc: MemberLocation): Drawable? {
+        val bmp = photos[uid]
+        val kmh = if (loc.speedMps >= 0) (loc.speedMps * 3.6f).roundToInt() else -1
+        val key = loc.activity + "|" + kmh + "|" + (bmp?.let { System.identityHashCode(it) } ?: 0)
         val cached = pinDrawables[uid]
-        if (cached != null && cached.first === bmp) return cached.second
+        if (cached != null && cached.first == key) return cached.second
         return runCatching {
-            circlePinDrawable(context, bmp).also { pinDrawables[uid] = bmp to it }
+            activityBadgeDrawable(context, bmp, loc.activity, kmh)
+                .also { pinDrawables[uid] = key to it }
         }.getOrNull()
     }
 
@@ -423,16 +499,14 @@ fun FamilyMap(
                         while (trail.size > TRAIL_MAX_POINTS) trail.removeAt(0)
                     }
                     val battery = if (loc.battery in 0..100) " · 🔋${loc.battery}%" else ""
-                    val pinPhoto = photoPin(uid)
+                    val badge = badgePin(uid, loc)
                     val marker = Marker(map).apply {
                         title = names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
                         snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)} · ${timeAgo(loc.updatedAt)}$battery"
-                        if (pinPhoto != null) {
-                            icon = pinPhoto
-                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        } else {
-                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        if (badge != null) {
+                            icon = badge
                         }
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                     }
                     animateMarker(map, uid, marker, point)
                     map.overlays.add(marker)

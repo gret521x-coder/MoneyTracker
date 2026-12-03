@@ -44,7 +44,8 @@ data class MemberLocation(
     val lng: Double = 0.0,
     val updatedAt: Long = 0L,
     val activity: String = "",
-    val battery: Int = -1
+    val battery: Int = -1,
+    val speedMps: Float = -1f
 )
 
 data class Place(
@@ -393,7 +394,7 @@ object FamilySync {
 
     private var lastActivityName = ""
 
-    suspend fun publishLocation(lat: Double, lng: Double, battery: Int = -1) {
+    suspend fun publishLocation(lat: Double, lng: Double, battery: Int = -1, speedMps: Float = -1f) {
         if (!ready()) return
         val uid = currentUid() ?: return
         runCatching {
@@ -403,6 +404,7 @@ object FamilySync {
                     "lat" to lat,
                     "lng" to lng,
                     "battery" to battery,
+                    "speed" to speedMps,
                     "updatedAt" to System.currentTimeMillis()
                 ),
                 SetOptions.merge()
@@ -1035,7 +1037,8 @@ object FamilySync {
                     lng = (data["lng"] as? Number)?.toDouble() ?: 0.0,
                     updatedAt = (data["updatedAt"] as? Number)?.toLong() ?: 0L,
                     activity = data["activity"] as? String ?: "",
-                    battery = (data["battery"] as? Number)?.toInt() ?: -1
+                    battery = (data["battery"] as? Number)?.toInt() ?: -1,
+                    speedMps = (data["speed"] as? Number)?.toFloat() ?: -1f
                 )
             }
         }

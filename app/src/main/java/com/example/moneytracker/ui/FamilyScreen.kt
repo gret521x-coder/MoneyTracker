@@ -72,6 +72,7 @@ import kotlinx.coroutines.tasks.await
 import org.osmdroid.util.GeoPoint
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import kotlin.math.roundToInt
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -482,10 +483,14 @@ private fun MemberRow(
                 } else {
                     Spacer(Modifier.height(2.dp))
                     val live = System.currentTimeMillis() - location.updatedAt < 60_000L
+                    val speedKmh = if (location.speedMps >= 0) (location.speedMps * 3.6f).roundToInt() else -1
+                    val speedBit = if (speedKmh >= 0 && location.activity != "still" && location.activity.isNotBlank()) {
+                        " · $speedKmh km/h"
+                    } else ""
                     val statusLine = if (live) {
-                        "🟢 Live · ${activityEmoji(location.activity)}${activityLabel(location.activity)}"
+                        "🟢 Live · ${activityEmoji(location.activity)}${activityLabel(location.activity)}$speedBit"
                     } else {
-                        "${activityEmoji(location.activity)}${activityLabel(location.activity)} · ${timeAgo(location.updatedAt)}"
+                        "${activityEmoji(location.activity)}${activityLabel(location.activity)}$speedBit · ${timeAgo(location.updatedAt)}"
                     }
                     Text(
                         statusLine,

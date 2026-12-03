@@ -39,6 +39,7 @@ FEATURES
 • SOS emergency alerts & low-battery notifications
 • Bills with reminders, who-spent-what, departures, check-ins, day trails, calendar & polls
 • Remote wake-up alarms: siren, math guard, prank round, flashbang, force-kill proof
+• Live activity + speed badges on map pins
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
