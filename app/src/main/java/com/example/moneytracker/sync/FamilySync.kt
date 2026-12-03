@@ -220,6 +220,10 @@ object FamilySync {
     private val _bills = MutableStateFlow<List<Bill>>(emptyList())
     val bills: StateFlow<List<Bill>> = _bills.asStateFlow()
 
+    private val _savings = MutableStateFlow(0L)
+    /** Family savings pot (centavos) — independent from balance, edited explicitly. */
+    val savings: StateFlow<Long> = _savings.asStateFlow()
+
     private val _checkins = MutableStateFlow<List<Checkin>>(emptyList())
     val checkins: StateFlow<List<Checkin>> = _checkins.asStateFlow()
 
@@ -243,6 +247,7 @@ object FamilySync {
     private var sosListener: ListenerRegistration? = null
     private var batteryListener: ListenerRegistration? = null
     private var billsListener: ListenerRegistration? = null
+    private var savingsListener: ListenerRegistration? = null
     private var checkinsListener: ListenerRegistration? = null
     private var eventsListener: ListenerRegistration? = null
     private var pollsListener: ListenerRegistration? = null
@@ -313,6 +318,8 @@ object FamilySync {
     private fun batteryCol() = familyDoc().collection("batteryAlerts")
 
     private fun billsCol() = familyDoc().collection("bills")
+
+    private fun metaCol() = familyDoc().collection("meta")
 
     private fun checkinsCol() = familyDoc().collection("checkins")
 
@@ -768,6 +775,27 @@ object FamilySync {
             billsCol().document(id).update("autoPay", auto).await()
         }.isSuccess
     }
+
+    /** Sets the savings pot. Never touches balance — the two are independent. */
+    suspend fun setSavings(amountCentavos: Long): Boolean {
+        val amt = amountCentavos.coerceAtLeast(0L)
+        _savings.value = amt
+        if (!ready()) return false
+        return runCatching {
+            metaCol().document("savings").set(
+                mapOf(
+                    "amount" to amt,
+                    "updatedAt" to System.currentTimeMillis(),
+                    "by" to ownerName()
+                ),
+                SetOptions.merge()
+            ).await()
+        }.isSuccess
+    }
+
+    /** Moves the pot by delta (transfers). Clamped at zero. */
+    suspend fun adjustSavings(deltaCentavos: Long): Boolean =
+        setSavings(_savings.value + deltaCentavos)
 
     suspend fun markBillPaid(id: String): Boolean {
         if (!ready()) return false
@@ -1266,6 +1294,7 @@ object FamilySync {
         sosListener?.remove()
         batteryListener?.remove()
         billsListener?.remove()
+        savingsListener?.remove()
         checkinsListener?.remove()
         eventsListener?.remove()
         pollsListener?.remove()
@@ -1515,6 +1544,9 @@ object FamilySync {
             _bills.value = bills
             checkBillDues(bills)
         }
+        savingsListener = metaCol().document("savings").addSnapshotListener { snap, _ ->
+            snap?.getLong("amount")?.let { _savings.value = it }
+        }
         checkinsListener = checkinsCol().orderBy("at", Query.Direction.DESCENDING).limit(30)
             .addSnapshotListener { snap, _ ->
                 if (snap == null) return@addSnapshotListener
@@ -1656,6 +1688,7 @@ object FamilySync {
         sosListener?.remove()
         batteryListener?.remove()
         billsListener?.remove()
+        savingsListener?.remove()
         checkinsListener?.remove()
         eventsListener?.remove()
         pollsListener?.remove()
@@ -1671,6 +1704,7 @@ object FamilySync {
         sosListener = null
         batteryListener = null
         billsListener = null
+        savingsListener = null
         checkinsListener = null
         eventsListener = null
         pollsListener = null

@@ -29,6 +29,8 @@ val categories: List<String> = listOf(
 
 const val TYPE_INCOME = "INCOME"
 const val TYPE_EXPENSE = "EXPENSE"
+const val TYPE_TRANSFER_OUT = "TRANSFER_OUT"
+const val TYPE_TRANSFER_IN = "TRANSFER_IN"
 
 class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = FamilyRepository(application)
@@ -64,6 +66,12 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         val expenses = monthlyTransactions
             .filter { it.type == TYPE_EXPENSE }
             .sumOf { it.amountCentavos }
+        val transferOut = monthlyTransactions
+            .filter { it.type == TYPE_TRANSFER_OUT }
+            .sumOf { it.amountCentavos }
+        val transferIn = monthlyTransactions
+            .filter { it.type == TYPE_TRANSFER_IN }
+            .sumOf { it.amountCentavos }
         val categoryExpenses = monthlyTransactions
             .filter { it.type == TYPE_EXPENSE }
             .groupBy { it.category }
@@ -80,7 +88,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
             ),
             income = income,
             expenses = expenses,
-            balance = income - expenses,
+            balance = income - expenses - transferOut + transferIn,
             categoryExpenses = categoryExpenses,
             budget = budgets.firstOrNull { it.month == month.toString() }?.limitCentavos
         )

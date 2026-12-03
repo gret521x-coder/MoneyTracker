@@ -128,6 +128,7 @@ private fun categoryEmoji(category: String): String = when (category) {
     "Bills" -> "🧾"
     "Shopping" -> "🛍️"
     "Salary" -> "💰"
+    "Savings" -> "🔄"
     else -> "📦"
 }
 
@@ -137,6 +138,7 @@ private fun categoryTint(category: String): Color = when (category) {
     "Bills" -> Color(0xFFE03131)
     "Shopping" -> Color(0xFF7048E8)
     "Salary" -> Color(0xFF2F9E44)
+    "Savings" -> Color(0xFF00838F)
     else -> Color(0xFF3B82F6)
 }
 
@@ -155,6 +157,9 @@ fun MoneyTrackerApp(
     var showTransactionDialog by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
+    var showSavingsDialog by remember { mutableStateOf(false) }
+    var showTransferDialog by remember { mutableStateOf(false) }
+    val savings by FamilySync.savings.collectAsState()
     var showPaydayDialog by remember { mutableStateOf(false) }
     var paydayTick by remember { mutableIntStateOf(0) }
     var showAccountDialog by remember { mutableStateOf(false) }
@@ -388,6 +393,9 @@ fun MoneyTrackerApp(
                             showTransactionDialog = true
                         },
                         familyCode = familyCode,
+                        savings = savings,
+                        onEditSavings = { showSavingsDialog = true },
+                        onTransfer = { showTransferDialog = true },
                         onEdit = {
                             editingTransaction = it
                             showTransactionDialog = true
@@ -457,6 +465,43 @@ fun MoneyTrackerApp(
             onSave = {
                 viewModel.setBudget(it)
                 showBudgetDialog = false
+            }
+        )
+    }
+
+    if (showSavingsDialog) {
+        SavingsDialog(
+            current = savings,
+            onDismiss = { showSavingsDialog = false },
+            onSave = {
+                showSavingsDialog = false
+                scope.launch { FamilySync.setSavings(it) }
+            }
+        )
+    }
+
+    if (showTransferDialog) {
+        TransferDialog(
+            balance = state.balance,
+            savings = savings,
+            onDismiss = { showTransferDialog = false },
+            onSave = { toSavings, amount ->
+                showTransferDialog = false
+                scope.launch {
+                    FamilySync.adjustSavings(if (toSavings) amount else -amount)
+                    viewModel.save(
+                        TransactionEntity(
+                            id = 0,
+                            amountCentavos = amount,
+                            type = if (toSavings) TYPE_TRANSFER_OUT else TYPE_TRANSFER_IN,
+                            category = "Savings",
+                            epochDay = LocalDate.now().toEpochDay(),
+                            note = if (toSavings) "→ Savings" else "→ Balance",
+                            remoteId = "",
+                            owner = ""
+                        )
+                    )
+                }
             }
         )
     }
@@ -559,7 +604,10 @@ private fun MoneySection(
     onDelete: (TransactionEntity) -> Unit,
     onPayBill: (Bill) -> Unit,
     onAdd: () -> Unit,
-    familyCode: String?
+    familyCode: String?,
+    savings: Long,
+    onEditSavings: () -> Unit,
+    onTransfer: () -> Unit
 ) {
     var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills
     Column(modifier = Modifier.fillMaxSize()) {
@@ -593,7 +641,10 @@ private fun MoneySection(
                     onSetPayday = onSetPayday,
                     onViewAll = { moneySubTab = 1 },
                     onAdd = onAdd,
-                    familyCode = familyCode
+                    familyCode = familyCode,
+                    savings = savings,
+                    onEditSavings = onEditSavings,
+                    onTransfer = onTransfer
                 )
             } else if (moneySubTab == 1) {
                 History(
@@ -618,7 +669,10 @@ private fun Dashboard(
     onSetPayday: () -> Unit,
     onViewAll: () -> Unit,
     onAdd: () -> Unit,
-    familyCode: String?
+    familyCode: String?,
+    savings: Long,
+    onEditSavings: () -> Unit,
+    onTransfer: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -716,6 +770,25 @@ private fun Dashboard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "💰 Savings  ${money(savings)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onEditSavings) {
+                            Text("Edit", color = MaterialTheme.colorScheme.onPrimary)
+                        }
+                        TextButton(onClick = onTransfer) {
+                            Text("Transfer", color = MaterialTheme.colorScheme.onPrimary)
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         if (familyCode != null) "💳 •••• ${familyCode.takeLast(4)}" else "💳 Family wallet",
@@ -1347,9 +1420,9 @@ private fun TransactionRow(
                 )
             }
             Text(
-                if (transaction.type == TYPE_INCOME) "+${money(transaction.amountCentavos)}" else money(transaction.amountCentavos),
+                if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN) "+${money(transaction.amountCentavos)}" else money(transaction.amountCentavos),
                 fontWeight = FontWeight.Bold,
-                color = if (transaction.type == TYPE_INCOME) {
+                color = if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN) {
                     Color(0xFF2F9E44)
                 } else {
                     MaterialTheme.colorScheme.onSurface
@@ -1476,7 +1549,7 @@ private fun TransactionDialog(
                             amountCentavos = parsedAmount!!,
                             type = selectedType,
                             category = if (selectedType == TYPE_EXPENSE) selectedCategory
-                                else if (existing?.type == TYPE_INCOME) existing.category
+                                else if (existing?.type == TYPE_INCOME || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_TRANSFER_OUT) existing.category
                                 else "Salary",
                             epochDay = selectedEpochDay,
                             note = noteText.trim(),
@@ -1536,6 +1609,127 @@ private fun TransactionDialog(
             DatePicker(state = datePickerState)
         }
     }
+}
+
+@Composable
+private fun SavingsDialog(
+    current: Long,
+    onDismiss: () -> Unit,
+    onSave: (Long) -> Unit
+) {
+    var amountText by remember(current) {
+        mutableStateOf(if (current > 0) centavosToInput(current) else "")
+    }
+    val parsedAmount = parseAmount(amountText)
+    val amountError = amountText.isNotBlank() && parsedAmount == null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Savings") },
+        text = {
+            Column {
+                Text("Family savings pot — separate from balance. Edit freely; balance won't change.")
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Amount in pesos") },
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = amountError,
+                    supportingText = {
+                        if (amountError) {
+                            Text("Enter a positive amount with up to 2 decimals.")
+                        }
+                    },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = parsedAmount != null,
+                onClick = { onSave(parsedAmount!!) }
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TransferDialog(
+    balance: Long,
+    savings: Long,
+    onDismiss: () -> Unit,
+    onSave: (toSavings: Boolean, amountCentavos: Long) -> Unit
+) {
+    var toSavings by remember { mutableStateOf(true) }
+    var amountText by remember { mutableStateOf("") }
+    val parsedAmount = parseAmount(amountText)
+    val limit = if (toSavings) balance else savings
+    val overLimit = parsedAmount != null && parsedAmount > limit
+    val badFormat = amountText.isNotBlank() && parsedAmount == null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Transfer") },
+        text = {
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = toSavings,
+                        onClick = { toSavings = true },
+                        label = { Text("→ Savings") }
+                    )
+                    FilterChip(
+                        selected = !toSavings,
+                        onClick = { toSavings = false },
+                        label = { Text("→ Balance") }
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    if (toSavings) "Balance ${money(balance)} → Savings"
+                    else "Savings ${money(savings)} → Balance",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Amount in pesos") },
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = overLimit || badFormat,
+                    supportingText = {
+                        if (overLimit) {
+                            Text("Only ${money(limit)} available.")
+                        } else if (badFormat) {
+                            Text("Enter a positive amount with up to 2 decimals.")
+                        }
+                    },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = parsedAmount != null && !overLimit,
+                onClick = { onSave(toSavings, parsedAmount!!) }
+            ) {
+                Text("Transfer")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable
