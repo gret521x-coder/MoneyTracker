@@ -323,6 +323,7 @@ fun FamilyMap(
     selfPhoto: Bitmap? = null,
     myUid: String? = null,
     dayTrails: Map<String, List<HistoryPoint>> = emptyMap(),
+    tripRoute: List<GeoPoint> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -330,6 +331,7 @@ fun FamilyMap(
     val systemDark = isSystemInDarkTheme()
     var mapRef by remember { mutableStateOf<MapView?>(null) }
     var fittedUids by remember { mutableStateOf(emptySet<String>()) }
+    var lastTripKey by remember { mutableStateOf("") }
     var style by remember { mutableStateOf(loadMapStyle(context, systemDark)) }
     var appliedStyle by remember { mutableStateOf<MapStyle?>(null) }
     var lastFocusSeq by remember { mutableIntStateOf(focusSeq) }
@@ -594,6 +596,28 @@ fun FamilyMap(
                         }
                         map.overlays.add(0, line)
                     }
+                }
+                // Selected trip route: white casing + pink core, fitted on change.
+                if (tripRoute.size >= 2) {
+                    val casing = Polyline().apply {
+                        setPoints(tripRoute)
+                        outlinePaint.color = android.graphics.Color.WHITE
+                        outlinePaint.strokeWidth = 16f
+                    }
+                    val core = Polyline().apply {
+                        setPoints(tripRoute)
+                        outlinePaint.color = 0xFFE91E63.toInt()
+                        outlinePaint.strokeWidth = 9f
+                    }
+                    map.overlays.add(casing)
+                    map.overlays.add(core)
+                    val tripKey = "${tripRoute.size}:${tripRoute.first()}:${tripRoute.last()}"
+                    if (tripKey != lastTripKey) {
+                        lastTripKey = tripKey
+                        map.post { fitAll(map, tripRoute) }
+                    }
+                } else if (lastTripKey.isNotEmpty()) {
+                    lastTripKey = ""
                 }
                 map.invalidate()
                 if (focusSeq != lastFocusSeq) {
