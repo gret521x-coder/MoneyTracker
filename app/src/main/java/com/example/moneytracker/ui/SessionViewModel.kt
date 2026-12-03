@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.moneytracker.sync.FamilySync
+import com.example.moneytracker.tracking.AlarmPlayer
 import com.example.moneytracker.sync.FirebaseStatus
 import com.example.moneytracker.sync.googleSignInClient
 import com.google.firebase.auth.FirebaseUser
@@ -38,6 +39,13 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         FamilySync.init(application)
+        viewModelScope.launch {
+            FamilySync.incomingAlarm.collect { alarm ->
+                if (alarm != null) {
+                    AlarmPlayer.start(application, alarm.id, alarm.fromName, alarm.sound)
+                }
+            }
+        }
         if (configured) {
             runCatching { Firebase.auth }.getOrNull()?.addAuthStateListener { auth ->
                 _user.value = auth.currentUser
