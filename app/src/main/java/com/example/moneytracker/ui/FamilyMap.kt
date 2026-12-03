@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.sync.HistoryPoint
 import com.example.moneytracker.sync.MemberLocation
+import com.example.moneytracker.sync.Place
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.cachemanager.CacheManager
 import org.osmdroid.tileprovider.tilesource.ITileSource
@@ -65,6 +66,9 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.views.overlay.MapEventsOverlay
+import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
@@ -204,6 +208,25 @@ private fun splitGaps(pts: List<TrailPt>, maxGapM: Double, maxGapMs: Long): List
     }
     if (current.size >= 2) segments.add(current)
     return segments
+}
+
+/**
+ * Flat-earth circle polygon points (exact enough for 100-500 m geofences).
+ */
+private fun circlePoints(center: GeoPoint, radiusM: Double): List<GeoPoint> {
+    val pts = mutableListOf<GeoPoint>()
+    val latScale = 111_320.0
+    val lngScale = 111_320.0 * kotlin.math.cos(Math.toRadians(center.latitude))
+    for (i in 0..36) {
+        val a = Math.toRadians(i * 10.0)
+        pts.add(
+            GeoPoint(
+                center.latitude + radiusM * kotlin.math.sin(a) / latScale,
+                center.longitude + radiusM * kotlin.math.cos(a) / lngScale
+            )
+        )
+    }
+    return pts
 }
 
 /** Members within this distance fuse into one "together" pin. */
@@ -379,6 +402,9 @@ fun FamilyMap(
     myUid: String? = null,
     dayTrails: Map<String, List<HistoryPoint>> = emptyMap(),
     tripRoute: List<GeoPoint> = emptyList(),
+    places: List<Place> = emptyList(),
+    pendingPlace: GeoPoint? = null,
+    onMapLongPress: (GeoPoint) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -629,6 +655,17 @@ fun FamilyMap(
                         myOverlay.enableMyLocation()
                         overlays.add(myOverlay)
                     }
+                    // Long-press drops a place pin. (Captured once: the passed
+                    // lambda only calls a stable state setter, so no staleness.)
+                    overlays.add(
+                        MapEventsOverlay(object : MapEventsReceiver {
+                            override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean = false
+                            override fun longPressHelper(p: GeoPoint?): Boolean {
+                                if (p != null) onMapLongPress(p)
+                                return true
+                            }
+                        })
+                    )
                     mapRef = this
                 }
             },
@@ -663,7 +700,28 @@ fun FamilyMap(
                         overlay.isEnabled = !selfFresh
                     }
                 }
-                map.overlays.removeAll { it is Marker || it is Polyline }
+                map.overlays.removeAll { it is Marker || it is Polyline || it is Polygon }
+                // Saved-place geofence circles (tappable: name shows free).
+                for (place in places) {
+                    val fence = Polygon().apply {
+                        points = circlePoints(GeoPoint(place.lat, place.lng), place.radius.toDouble())
+                        fillPaint.color = 0x336750A4
+                        outlinePaint.color = 0xFF6750A4.toInt()
+                        outlinePaint.strokeWidth = 3f
+                        title = "📍 ${place.name}"
+                    }
+                    map.overlays.add(fence)
+                }
+                // Pending long-press pin for the new-place dialog.
+                val pending = pendingPlace
+                if (pending != null) {
+                    map.overlays.add(
+                        Marker(map).apply {
+                            position = pending
+                            title = "New place"
+                        }
+                    )
+                }
                 val points = mutableListOf<GeoPoint>()
                 val geoByUid = mutableMapOf<String, GeoPoint>()
                 for ((uid, loc) in locations) {

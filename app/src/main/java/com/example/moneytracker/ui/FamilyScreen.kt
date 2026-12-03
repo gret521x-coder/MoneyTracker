@@ -108,6 +108,10 @@ fun FamilyScreen(session: SessionViewModel) {
     var dayTrails by remember { mutableStateOf<Map<String, List<HistoryPoint>>>(emptyMap()) }
     var tripRoute by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }
     var tripTitle by remember { mutableStateOf("") }
+    var pendingPlace by remember { mutableStateOf<GeoPoint?>(null) }
+    var placeName by remember { mutableStateOf("") }
+    var placeRadius by remember { mutableIntStateOf(200) }
+    var placeSaving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var showSosConfirm by remember { mutableStateOf(false) }
     var sosBusy by remember { mutableStateOf(false) }
@@ -331,6 +335,9 @@ fun FamilyScreen(session: SessionViewModel) {
                 myUid = me?.uid,
                 dayTrails = dayTrails,
                 tripRoute = tripRoute,
+                places = places,
+                pendingPlace = pendingPlace,
+                onMapLongPress = { pendingPlace = it },
                 modifier = Modifier.fillMaxSize()
                 )
             }
@@ -446,7 +453,21 @@ fun FamilyScreen(session: SessionViewModel) {
                         tripRoute = trip.points.map { GeoPoint(it.lat, it.lng) }
                     }
                 )
-                2 -> PlacesPanel(places = places)
+                2 -> PlacesPanel(
+                    places = places,
+                    onFlyTo = { place ->
+                        tripRoute = emptyList()
+                        tripTitle = ""
+                        focusUid = null
+                        focusPoint = MemberLocation(
+                            name = place.name,
+                            lat = place.lat,
+                            lng = place.lng,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        focusSeq++
+                    }
+                )
                 3 -> EventsPanel()
                 else -> PollsPanel(myUid = me?.uid)
             }
@@ -485,6 +506,70 @@ fun FamilyScreen(session: SessionViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { showSosConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+    val pending = pendingPlace
+    if (pending != null) {
+        AlertDialog(
+            onDismissRequest = { pendingPlace = null },
+            title = { Text("Save this place?") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = placeName,
+                        onValueChange = { placeName = it },
+                        label = { Text("Place name (Home, School…)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(100, 200, 500).forEach { r ->
+                            FilterChip(
+                                selected = placeRadius == r,
+                                onClick = { placeRadius = r },
+                                label = { Text("±${r} m") }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        String.format(Locale.US, "%.5f, %.5f", pending.latitude, pending.longitude),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !placeSaving,
+                    onClick = {
+                        scope.launch {
+                            placeSaving = true
+                            runCatching {
+                                if (placeName.isBlank()) throw IllegalStateException("Name the place first")
+                                val saved = FamilySync.addPlace(
+                                    placeName.trim(), pending.latitude, pending.longitude, placeRadius
+                                )
+                                if (!saved) throw IllegalStateException("Save failed — check connection & rules")
+                                Toast.makeText(context, "Place saved 📍", Toast.LENGTH_SHORT).show()
+                                placeName = ""
+                                pendingPlace = null
+                            }.onFailure {
+                                Toast.makeText(context, it.message ?: "Save failed", Toast.LENGTH_SHORT).show()
+                            }
+                            placeSaving = false
+                        }
+                    }
+                ) {
+                    Text(if (placeSaving) "Saving…" else "Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPlace = null }) {
                     Text("Cancel")
                 }
             }
@@ -952,7 +1037,10 @@ private fun fmtDur(ms: Long): String {
 }
 
 @Composable
-private fun PlacesPanel(places: List<Place>) {
+private fun PlacesPanel(
+    places: List<Place>,
+    onFlyTo: (Place) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showForm by remember { mutableStateOf(false) }
@@ -967,13 +1055,16 @@ private fun PlacesPanel(places: List<Place>) {
     ) {
         item {
             Text(
-                "When YOU arrive at a saved place, your family gets notified. Keep sharing ON.",
+                "Long-press the map to pin a place anywhere · tap one to fly there. Arrivals notify the family — keep sharing ON.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         items(places, key = { it.id }) { place ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                onClick = { onFlyTo(place) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
