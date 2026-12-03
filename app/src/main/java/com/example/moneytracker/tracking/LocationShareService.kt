@@ -69,7 +69,8 @@ class LocationShareService : Service() {
             val loc = result.lastLocation ?: return
             scope.launch {
                 val battery = FamilySync.deviceBattery(this@LocationShareService)
-                FamilySync.publishLocation(loc.latitude, loc.longitude, battery)
+                val speed = if (loc.hasSpeed()) loc.speed else -1f
+                FamilySync.publishLocation(loc.latitude, loc.longitude, battery, speed)
                 checkArrivals(loc.latitude, loc.longitude)
                 checkBatteryAlert(battery)
             }
