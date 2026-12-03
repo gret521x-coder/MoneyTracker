@@ -22,6 +22,7 @@ class ActivityReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val result = runCatching { ActivityRecognitionResult.extractResult(intent) }.getOrNull()
             ?: return
+        FamilySync.noteActivityResult()
         val activity = result.mostProbableActivity ?: return
         if (activity.confidence < 50) return
         val label = when (activity.type) {

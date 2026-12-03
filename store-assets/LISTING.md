@@ -55,6 +55,8 @@ FEATURES
 • Decluttered map: greeting + member strip removed
 • Silent updater: auto-downloads in background, opens installer itself — one tap
 • Pin pills show live activity + speed instead of Live
+• Driving actually shows: AR re-armed on resume + GPS speed/activity fallback
+• Visual: sticky check-ins, auto-fit late joiners, speed in cards + popups
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

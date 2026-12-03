@@ -16,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -579,6 +580,7 @@ private val checkinPresets = listOf(
     "Traffic 😩"
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MembersList(
     memberUids: List<String>,
@@ -597,8 +599,13 @@ private fun MembersList(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item {
-            Column {
+        stickyHeader {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(bottom = 4.dp)
+            ) {
                 Text(
                     "Check in with one tap:",
                     style = MaterialTheme.typography.bodySmall,
@@ -679,7 +686,7 @@ private fun MemberRow(
                     Spacer(Modifier.height(2.dp))
                     val live = System.currentTimeMillis() - location.updatedAt < 60_000L
                     val speedKmh = if (location.speedMps >= 0) (location.speedMps * 3.6f).roundToInt() else -1
-                    val speedBit = if (speedKmh >= 0 && location.activity != "still" && location.activity.isNotBlank()) {
+                    val speedBit = if (speedKmh >= 0 && location.activity != "still") {
                         " · $speedKmh km/h"
                     } else ""
                     val statusLine = if (live) {
