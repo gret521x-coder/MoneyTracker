@@ -23,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,13 +42,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.moneytracker.ai.AiAnswer
 import com.example.moneytracker.ai.ChatMessage
 import com.example.moneytracker.ai.askGemini
+import com.example.moneytracker.ai.KNOWN_MODELS
 import com.example.moneytracker.ai.buildDigest
 import com.example.moneytracker.ai.computeInsights
 import com.example.moneytracker.ai.getApiKey
@@ -56,6 +62,35 @@ import com.example.moneytracker.ai.saveApiKey
 import com.example.moneytracker.ai.saveModel
 import com.example.moneytracker.money.currentPaydayStatus
 import kotlinx.coroutines.launch
+
+private val boldRe = Regex("\\*\\*(.+?)\\*\\*")
+private val spacedStarRe = Regex("(\\s)\\*(\\s)")
+private val numberedRe = Regex("\\d+\\.\\s+.*")
+
+/** Tiny markdown tamer: **bold** → bold, bullets/headers → plain, stray * dropped. */
+private fun chatFormat(raw: String): AnnotatedString {
+    val clean = raw.lines().joinToString("\n") { line ->
+        val t = line.trimStart()
+        when {
+            t.startsWith("### ") -> t.removePrefix("### ")
+            t.startsWith("## ") -> t.removePrefix("## ")
+            t.startsWith("# ") -> t.removePrefix("# ")
+            t.startsWith("* ") -> "• " + t.removePrefix("* ")
+            t.startsWith("- ") -> "• " + t.removePrefix("- ")
+            t.matches(numberedRe) -> "• " + t.replaceFirst(Regex("\\d+\\.\\s+"), "")
+            else -> line.trimEnd()
+        }
+    }.replace("`", "").replace(spacedStarRe, "$1$2").trim()
+    return buildAnnotatedString {
+        var last = 0
+        for (m in boldRe.findAll(clean)) {
+            append(clean.substring(last, m.range.first))
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(m.groupValues[1]) }
+            last = m.range.last + 1
+        }
+        append(clean.substring(last))
+    }
+}
 
 private val suggestions = listOf(
     "Am I on track this month?",
@@ -175,7 +210,7 @@ fun AiScreen(state: MoneyUiState) {
                         )
                     ) {
                         Text(
-                            m.text,
+                            if (m.fromUser) AnnotatedString(m.text) else chatFormat(m.text),
                             modifier = Modifier.padding(12.dp),
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -265,11 +300,16 @@ fun AiScreen(state: MoneyUiState) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KeyDialog(onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     val context = LocalContext.current
     var keyText by remember { mutableStateOf(getApiKey(context)) }
-    var modelText by remember { mutableStateOf(getModel(context)) }
+    val currentModel = remember { getModel(context) }
+    var picked by remember {
+        mutableStateOf<String?>(currentModel.takeIf { id -> KNOWN_MODELS.any { it.first == id } })
+    }
+    var customText by remember { mutableStateOf(if (picked == null) currentModel else "") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Gemini API key") },
@@ -288,20 +328,44 @@ fun KeyDialog(onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation()
                 )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = modelText,
-                    onValueChange = { modelText = it },
-                    label = { Text("Model (advanced)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Model — switch if one errors or 503s:",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold
                 )
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KNOWN_MODELS.forEach { (id, label) ->
+                        FilterChip(
+                            selected = picked == id,
+                            onClick = { picked = id },
+                            label = { Text(label) }
+                        )
+                    }
+                    FilterChip(
+                        selected = picked == null,
+                        onClick = { picked = null },
+                        label = { Text("Custom…") }
+                    )
+                }
+                if (picked == null) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = customText,
+                        onValueChange = { customText = it },
+                        label = { Text("Custom model id") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
             }
         },
         confirmButton = {
+            val model = picked ?: customText.trim()
             Button(
-                enabled = keyText.isNotBlank(),
-                onClick = { onSave(keyText, modelText) }
+                enabled = keyText.isNotBlank() && model.isNotBlank(),
+                onClick = { onSave(keyText, model) }
             ) {
                 Text("Save")
             }

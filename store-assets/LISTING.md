@@ -71,6 +71,7 @@ FEATURES
 • Recurring: salary auto-posts each payday, bills gain an Auto toggle for due-day logging
 • Declutter: floating Add button gone (Transactions has its own ＋ Add), salary back to manual, Alarm Shield removed — no escape
 • AI Buddy polish: key banner moved to Account settings, smaller headers, slimmer insight cards
+• AI Buddy: model picker in Account (dodge the 503-prone 3.8), auto-fallback across models, asterisk-free answers
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

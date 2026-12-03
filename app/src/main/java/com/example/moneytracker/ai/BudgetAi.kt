@@ -24,8 +24,15 @@ private const val KEY_API = "gemini_api_key"
 private const val KEY_MODEL = "gemini_model"
 
 /** Free-tier default. Changeable in the app if Google renames models. */
+/** Models the picker offers. 3.8 has been flaky (503s) — the picker lets you dodge it. */
+val KNOWN_MODELS: List<Pair<String, String>> = listOf(
+    "gemini-3.5-flash-lite" to "3.5 Flash-Lite",
+    "gemini-3.8-flash" to "3.8 Flash"
+)
 const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
-private const val FALLBACK_MODEL = "gemini-3.8-flash"
+
+fun modelLabel(id: String): String =
+    KNOWN_MODELS.firstOrNull { it.first == id }?.second ?: id
 
 // ---------- local key storage (this phone only, never synced) ----------
 
@@ -206,19 +213,22 @@ suspend fun askGemini(
     question: String
 ): AiAnswer = withContext(Dispatchers.IO) {
     val key = getApiKey(context)
-    if (key.isBlank()) return@withContext AiAnswer.Err("Add your free Gemini API key first — tap the key card above.")
+    if (key.isBlank()) return@withContext AiAnswer.Err("Add your free Gemini API key first — Account (top-right person icon) → AI Buddy key.")
     val model = getModel(context)
     val prompt = "You are Budget Buddy, a friendly family budgeting coach in the Philippines. " +
         "Peso amounts start with ₱. Keep answers short (under 120 words), warm, practical, " +
-        "with at most 3 bullet tips. Never invent transactions beyond this summary:\n$digest"
-    val first = postQuestion(model, key, prompt, history, question)
-    if (first.ok) return@withContext AiAnswer.Ok(first.text)
-    // Model IDs get renamed often — retry once on the fallback before giving up.
-    if (first.retryOtherModel && model != FALLBACK_MODEL) {
-        val second = postQuestion(FALLBACK_MODEL, key, prompt, history, question)
-        return@withContext if (second.ok) AiAnswer.Ok(second.text) else AiAnswer.Err(second.text)
+        "with at most 3 bullet tips. Plain text only — no asterisks, no markdown, no # headers; " +
+        "use • for bullets. Never invent transactions beyond this summary:\n$digest"
+    // Try the picked model first, then the other known ones (IDs die / 503 often).
+    val candidates = listOf(model) + KNOWN_MODELS.map { it.first }.filter { it != model }
+    var lastErr = "Gemini didn't answer."
+    for (m in candidates) {
+        val r = postQuestion(m, key, prompt, history, question)
+        if (r.ok) return@withContext AiAnswer.Ok(r.text)
+        lastErr = r.text
+        if (!r.retryOtherModel) break
     }
-    AiAnswer.Err(first.text)
+    AiAnswer.Err(lastErr)
 }
 
 private fun postQuestion(
@@ -277,6 +287,7 @@ private fun postQuestion(
                 }
                 404 -> PostResult(false, "Model '$model' isn't available.", true)
                 429 -> PostResult(false, "Free quota used up for now — try again in a bit.", false)
+                503 -> PostResult(false, "Model '$model' is overloaded (503).", true)
                 else -> PostResult(false, "Gemini error $code. Check your connection and try again.", false)
             }
         }

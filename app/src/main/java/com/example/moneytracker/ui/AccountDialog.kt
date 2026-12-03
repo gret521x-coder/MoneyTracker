@@ -53,6 +53,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.core.content.ContextCompat
 import com.example.moneytracker.ai.clearApiKey
 import com.example.moneytracker.ai.getApiKey
+import com.example.moneytracker.ai.getModel
+import com.example.moneytracker.ai.modelLabel
 import com.example.moneytracker.ai.saveApiKey
 import com.example.moneytracker.ai.saveModel
 import com.example.moneytracker.sync.FamilySync
@@ -76,6 +78,7 @@ fun AccountDialog(
     var eater by remember { mutableStateOf(FamilySync.isEaterOn()) }
     var keySaved by remember { mutableStateOf(getApiKey(context).isNotBlank()) }
     var keyTail by remember { mutableStateOf(getApiKey(context).takeLast(4)) }
+    var modelName by remember { mutableStateOf(modelLabel(getModel(context))) }
     var showKeyDialog by remember { mutableStateOf(false) }
     val myPhotoBmp = remember(photos) {
         runCatching {
@@ -291,7 +294,7 @@ fun AccountDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("AI Buddy key", fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (keySaved) "Key saved (••••$keyTail) — chat unlocked."
+                            if (keySaved) "Key saved (••••$keyTail) · $modelName."
                             else "No key — AI chat is locked.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -365,6 +368,7 @@ fun AccountDialog(
                 saveModel(context, model)
                 keySaved = true
                 keyTail = key.trim().takeLast(4)
+                modelName = modelLabel(model)
                 showKeyDialog = false
             }
         )
