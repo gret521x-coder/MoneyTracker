@@ -58,6 +58,7 @@ FEATURES
 • Driving actually shows: AR re-armed on resume + GPS speed/activity fallback
 • Visual: sticky check-ins, auto-fit late joiners, speed in cards + popups
 • Sane trails: gap-split segments, 10m smoothing, accuracy-gated history
+• Auto trip log: drives detected + saved with route, distance, max speed
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

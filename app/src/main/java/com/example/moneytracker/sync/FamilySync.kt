@@ -69,6 +69,26 @@ data class HistoryPoint(
     val acc: Float = -1f
 )
 
+data class TripPoint(
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+    val at: Long = 0L
+)
+
+data class Trip(
+    val id: String = "",
+    val startAt: Long = 0L,
+    val endAt: Long = 0L,
+    val distanceM: Float = 0f,
+    val maxKmh: Int = 0,
+    val startLat: Double = 0.0,
+    val startLng: Double = 0.0,
+    val endLat: Double = 0.0,
+    val endLng: Double = 0.0,
+    val activity: String = "driving",
+    val points: List<TripPoint> = emptyList()
+)
+
 data class SosAlert(
     val id: String = "",
     val uid: String = "",
@@ -1061,6 +1081,70 @@ object FamilySync {
                     activity = data["activity"] as? String ?: "",
                     battery = (data["battery"] as? Number)?.toInt() ?: -1,
                     acc = (data["acc"] as? Number)?.toFloat() ?: -1f
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    // ---------- trips (auto trip log) ----------
+
+    suspend fun saveTrip(trip: Trip): Boolean {
+        if (!ready()) return false
+        val uid = currentUid() ?: return false
+        return runCatching {
+            val col = locationsCol().document(uid).collection("trips")
+            col.add(
+                mapOf(
+                    "startAt" to trip.startAt,
+                    "endAt" to trip.endAt,
+                    "distanceM" to trip.distanceM,
+                    "maxKmh" to trip.maxKmh,
+                    "startLat" to trip.startLat,
+                    "startLng" to trip.startLng,
+                    "endLat" to trip.endLat,
+                    "endLng" to trip.endLng,
+                    "activity" to trip.activity,
+                    "points" to trip.points.map { mapOf("lat" to it.lat, "lng" to it.lng, "at" to it.at) }
+                )
+            ).await()
+            // Prune trips older than 30 days (keeps the log lean + free-tier safe).
+            val cutoff = System.currentTimeMillis() - 30 * 24 * 3600_000L
+            val old = col.whereLessThan("startAt", cutoff).limit(50).get().await()
+            if (!old.isEmpty) {
+                val batch = Firebase.firestore.batch()
+                old.documents.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun getTrips(uid: String): List<Trip> {
+        if (!configured || _familyId.value == null) return emptyList()
+        return runCatching {
+            val snap = locationsCol().document(uid).collection("trips")
+                .orderBy("startAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(30).get().await()
+            snap.documents.mapNotNull { d ->
+                val data = d.data ?: return@mapNotNull null
+                Trip(
+                    id = d.id,
+                    startAt = (data["startAt"] as? Number)?.toLong() ?: 0L,
+                    endAt = (data["endAt"] as? Number)?.toLong() ?: 0L,
+                    distanceM = (data["distanceM"] as? Number)?.toFloat() ?: 0f,
+                    maxKmh = (data["maxKmh"] as? Number)?.toInt() ?: 0,
+                    startLat = (data["startLat"] as? Number)?.toDouble() ?: 0.0,
+                    startLng = (data["startLng"] as? Number)?.toDouble() ?: 0.0,
+                    endLat = (data["endLat"] as? Number)?.toDouble() ?: 0.0,
+                    endLng = (data["endLng"] as? Number)?.toDouble() ?: 0.0,
+                    activity = data["activity"] as? String ?: "driving",
+                    points = (data["points"] as? List<*>)?.mapNotNull { e ->
+                        val m = e as? Map<*, *> ?: return@mapNotNull null
+                        val la = (m["lat"] as? Number)?.toDouble()
+                        val ln = (m["lng"] as? Number)?.toDouble()
+                        val at = (m["at"] as? Number)?.toLong()
+                        if (la != null && ln != null && at != null) TripPoint(la, ln, at) else null
+                    } ?: emptyList()
                 )
             }
         }.getOrDefault(emptyList())

@@ -112,6 +112,9 @@ class LocationShareService : Service() {
                     FamilySync.setMoving(svc, inferred != "still")
                 }
                 FamilySync.publishLocation(loc.latitude, loc.longitude, battery, speed, inferred, accuracy)
+                TripEngine.onFix(svc, loc.latitude, loc.longitude, loc.time, speed, accuracy)?.let { trip ->
+                    FamilySync.saveTrip(trip)
+                }
                 checkArrivals(loc.latitude, loc.longitude)
                 checkBatteryAlert(battery)
             }
@@ -172,6 +175,7 @@ class LocationShareService : Service() {
     override fun onCreate() {
         super.onCreate()
         AlarmPlayer.recoverUnrestoredVolume(this)
+        TripEngine.restore(this)
         insideNow = geoPrefs().getStringSet("inside", emptySet())?.toMutableSet() ?: mutableSetOf()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(

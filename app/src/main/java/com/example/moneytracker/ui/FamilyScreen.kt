@@ -43,6 +43,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.example.moneytracker.sync.Checkin
 import com.example.moneytracker.sync.FamilySync
 import com.example.moneytracker.sync.HistoryPoint
+import com.example.moneytracker.sync.Trip
 import com.example.moneytracker.sync.MemberLocation
 import com.example.moneytracker.sync.Place
 import com.example.moneytracker.sync.SosAlert
@@ -104,6 +106,8 @@ fun FamilyScreen(session: SessionViewModel) {
     val polls by FamilySync.polls.collectAsState()
     val sharing by FamilySync.sharingEnabled.collectAsState()
     var dayTrails by remember { mutableStateOf<Map<String, List<HistoryPoint>>>(emptyMap()) }
+    var tripRoute by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }
+    var tripTitle by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var showSosConfirm by remember { mutableStateOf(false) }
     var sosBusy by remember { mutableStateOf(false) }
@@ -326,6 +330,7 @@ fun FamilyScreen(session: SessionViewModel) {
                 selfPhoto = me?.uid?.let { photoBitmaps[it] },
                 myUid = me?.uid,
                 dayTrails = dayTrails,
+                tripRoute = tripRoute,
                 modifier = Modifier.fillMaxSize()
                 )
             }
@@ -338,6 +343,18 @@ fun FamilyScreen(session: SessionViewModel) {
                     .padding(bottom = 16.dp)
             ) {
                 Text("🆘 SOS")
+            }
+            if (tripRoute.isNotEmpty()) {
+                AssistChip(
+                    onClick = {
+                        tripRoute = emptyList()
+                        tripTitle = ""
+                    },
+                    label = { Text("$tripTitle ✕") },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 8.dp)
+                )
             }
         }
 
@@ -423,6 +440,10 @@ fun FamilyScreen(session: SessionViewModel) {
                         focusUid = null
                         focusPoint = point
                         focusSeq++
+                    },
+                    onShowTrip = { trip ->
+                        tripTitle = "🚗 ${fmtDist(trip.distanceM)} · ${fmtDur(trip.endAt - trip.startAt)}"
+                        tripRoute = trip.points.map { GeoPoint(it.lat, it.lng) }
                     }
                 )
                 2 -> PlacesPanel(places = places)
@@ -776,18 +797,22 @@ private fun Avatar(name: String, photo: Bitmap?, sizeDp: Int) {
 private fun HistoryPanel(
     memberUids: List<String>,
     memberNames: Map<String, String>,
-    onFocusPoint: (MemberLocation) -> Unit
+    onFocusPoint: (MemberLocation) -> Unit,
+    onShowTrip: (Trip) -> Unit
 ) {
     val context = LocalContext.current
     var selectedUid by remember(memberUids) { mutableStateOf(memberUids.firstOrNull()) }
     var points by remember { mutableStateOf<List<HistoryPoint>?>(null) }
+    var trips by remember { mutableStateOf<List<Trip>?>(null) }
     val geoLabels = remember { mutableStateMapOf<String, String>() }
 
     LaunchedEffect(selectedUid) {
         val uid = selectedUid
         points = null
+        trips = null
         if (uid != null) {
             points = FamilySync.getHistory(uid)
+            trips = FamilySync.getTrips(uid)
         }
     }
 
@@ -819,6 +844,22 @@ private fun HistoryPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val tripList = trips
+                if (!tripList.isNullOrEmpty()) {
+                    item(key = "trips-header") {
+                        Text("Trips", fontWeight = FontWeight.SemiBold)
+                    }
+                    items(tripList, key = { "trip-${it.id}" }) { trip ->
+                        TripCard(
+                            trip = trip,
+                            geoLabels = geoLabels,
+                            onShow = { onShowTrip(trip) }
+                        )
+                    }
+                    item(key = "points-header") {
+                        Text("Checkpoints", fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 items(loaded, key = { it.at }) { p ->
                     val key = "${p.lat},${p.lng}"
                     LaunchedEffect(key) {
@@ -859,6 +900,55 @@ private fun HistoryPanel(
             }
         }
     }
+}
+
+@Composable
+private fun TripCard(
+    trip: Trip,
+    geoLabels: MutableMap<String, String>,
+    onShow: () -> Unit
+) {
+    val context = LocalContext.current
+    val fromKey = "${trip.startLat},${trip.startLng}"
+    val toKey = "${trip.endLat},${trip.endLng}"
+    LaunchedEffect(fromKey) {
+        if (!geoLabels.containsKey(fromKey)) {
+            geoLabels[fromKey] = geocodeLabel(context, trip.startLat, trip.startLng)
+        }
+    }
+    LaunchedEffect(toKey) {
+        if (!geoLabels.containsKey(toKey)) {
+            geoLabels[toKey] = geocodeLabel(context, trip.endLat, trip.endLng)
+        }
+    }
+    Card(onClick = onShow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                "${activityEmoji(trip.activity)}${fmtTime(trip.startAt)} → ${fmtTime(trip.endAt)}",
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "${fmtDist(trip.distanceM)} · ${fmtDur(trip.endAt - trip.startAt)} · max ${trip.maxKmh} km/h",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "${geoLabels[fromKey] ?: fromKey} → ${geoLabels[toKey] ?: toKey}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun fmtDist(meters: Float): String =
+    if (meters < 1000) "${meters.roundToInt()} m"
+    else String.format(Locale.US, "%.1f km", meters / 1000f)
+
+private fun fmtDur(ms: Long): String {
+    val min = (ms / 60_000L).coerceAtLeast(0)
+    return if (min < 60) "$min min" else "${min / 60} h ${min % 60} min"
 }
 
 @Composable
