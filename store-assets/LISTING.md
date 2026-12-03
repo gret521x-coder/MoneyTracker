@@ -38,7 +38,7 @@ FEATURES
 • History, saved places with arrival alerts & profile photos
 • SOS emergency alerts & low-battery notifications
 • Bills with reminders, who-spent-what, departures, check-ins, day trails, calendar & polls
-• Remote wake-up alarms: siren, math-guarded dismiss, prank round, max-brightness flashbang
+• Remote wake-up alarms: siren, math guard, prank round, flashbang, force-kill proof
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

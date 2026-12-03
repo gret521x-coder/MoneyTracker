@@ -39,6 +39,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         FamilySync.init(application)
+        AlarmPlayer.recoverUnrestoredVolume(application)
         viewModelScope.launch {
             FamilySync.incomingAlarm.collect { alarm ->
                 if (alarm != null) {

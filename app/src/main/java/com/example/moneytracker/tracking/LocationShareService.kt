@@ -129,6 +129,7 @@ class LocationShareService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        AlarmPlayer.recoverUnrestoredVolume(this)
         insideNow = geoPrefs().getStringSet("inside", emptySet())?.toMutableSet() ?: mutableSetOf()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(

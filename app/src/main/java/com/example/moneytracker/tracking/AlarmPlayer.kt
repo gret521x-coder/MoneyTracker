@@ -38,6 +38,28 @@ object AlarmPlayer {
     private var savedVolume = -1
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private const val VOL_PREFS = "alarm_vol"
+    private const val KEY_VOL_SAVED = "saved_vol"
+    private const val KEY_VOL_DIRTY = "dirty"
+
+    private fun volPrefs(ctx: Context) =
+        ctx.getSharedPreferences(VOL_PREFS, Context.MODE_PRIVATE)
+
+    /** Restore a volume left at max by a force-kill mid-alarm. */
+    fun recoverUnrestoredVolume(ctx: Context) {
+        val appCtx = ctx.applicationContext
+        val p = volPrefs(appCtx)
+        if (!p.getBoolean(KEY_VOL_DIRTY, false)) return
+        val saved = p.getInt(KEY_VOL_SAVED, -1)
+        if (saved >= 0) {
+            runCatching {
+                val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audio.setStreamVolume(AudioManager.STREAM_ALARM, saved, 0)
+            }
+        }
+        p.edit().putBoolean(KEY_VOL_DIRTY, false).apply()
+    }
+
     private fun vibratorOf(ctx: Context): Vibrator {
         return if (Build.VERSION.SDK_INT >= 31) {
             (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
@@ -51,11 +73,16 @@ object AlarmPlayer {
     fun start(context: Context, alarmId: String, fromName: String, sound: String) {
         if (playingId == alarmId) return
         val appCtx = context.applicationContext
+        recoverUnrestoredVolume(appCtx)
         stop(appCtx, silent = true)
         playingId = alarmId
         runCatching {
             val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             savedVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+            volPrefs(appCtx).edit()
+                .putInt(KEY_VOL_SAVED, savedVolume)
+                .putBoolean(KEY_VOL_DIRTY, true)
+                .apply()
             audio.setStreamVolume(
                 AudioManager.STREAM_ALARM,
                 audio.getStreamMaxVolume(AudioManager.STREAM_ALARM),
@@ -111,7 +138,9 @@ object AlarmPlayer {
             timeoutTimer = object : CountDownTimer(TIMEOUT_MS, TIMEOUT_MS) {
                 override fun onTick(millisUntilFinished: Long) {}
                 override fun onFinish() {
+                    val id = playingId
                     stop(appCtx)
+                    if (id != null) FamilySync.markAlarmDone(id)
                 }
             }.also { it.start() }
         }.onFailure {
@@ -139,6 +168,9 @@ object AlarmPlayer {
                 audio.setStreamVolume(AudioManager.STREAM_ALARM, savedVolume, 0)
             }
             savedVolume = -1
+        }
+        runCatching {
+            volPrefs(appCtx).edit().putBoolean(KEY_VOL_DIRTY, false).apply()
         }
         runCatching {
             val manager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
