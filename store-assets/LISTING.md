@@ -54,6 +54,7 @@ FEATURES
 • Relentless waker: zero-silence crazy wail + rapid beeps, seamless loops
 • Decluttered map: greeting + member strip removed
 • Silent updater: auto-downloads in background, opens installer itself — one tap
+• Pin pills show live activity + speed instead of Live
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

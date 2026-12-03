@@ -199,7 +199,7 @@ private fun circlePinBitmap(context: Context, bmp: Bitmap): Bitmap {
 private fun circlePinDrawable(context: Context, bmp: Bitmap): Drawable =
     BitmapDrawable(context.resources, circlePinBitmap(context, bmp))
 
-/** Pill text for the live activity badge (fresh but unknown = Live pill, else none). */
+/** Pill text for the pin badge: activity emoji + km/h, speed-inferred when unknown. */
 private fun badgeLabel(activity: String, kmh: Int, fresh: Boolean): String {
     val speed = if (kmh >= 0) " $kmh km/h" else ""
     return when (activity) {
@@ -208,7 +208,13 @@ private fun badgeLabel(activity: String, kmh: Int, fresh: Boolean): String {
         "running" -> "\uD83C\uDFC3$speed"
         "cycling" -> "\uD83D\uDEB4$speed"
         "still" -> "\uD83E\uDDCD Still"
-        else -> if (fresh) "Live" else ""
+        // Unknown activity: infer from GPS speed (fast = driving, slow = walking).
+        else -> when {
+            !fresh -> ""
+            kmh >= 8 -> "\uD83D\uDE97 $kmh km/h"
+            kmh >= 0 -> "\uD83D\uDEB6 $kmh km/h"
+            else -> ""
+        }
     }
 }
 
