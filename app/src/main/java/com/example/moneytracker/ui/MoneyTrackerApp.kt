@@ -1423,26 +1423,28 @@ private fun TransactionDialog(
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { categoryMenuExpanded = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Category: $selectedCategory")
-                    }
-                    DropdownMenu(
-                        expanded = categoryMenuExpanded,
-                        onDismissRequest = { categoryMenuExpanded = false }
-                    ) {
-                        categories.forEach { category ->
-                            DropdownMenuItem(
-                                text = { Text(category) },
-                                onClick = {
-                                    selectedCategory = category
-                                    categoryMenuExpanded = false
-                                }
-                            )
+                if (selectedType == TYPE_EXPENSE) {
+                    Spacer(Modifier.height(12.dp))
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { categoryMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Category: $selectedCategory")
+                        }
+                        DropdownMenu(
+                            expanded = categoryMenuExpanded,
+                            onDismissRequest = { categoryMenuExpanded = false }
+                        ) {
+                            categories.forEach { category ->
+                                DropdownMenuItem(
+                                    text = { Text(category) },
+                                    onClick = {
+                                        selectedCategory = category
+                                        categoryMenuExpanded = false
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -1472,7 +1474,9 @@ private fun TransactionDialog(
                             id = existing?.id ?: 0,
                             amountCentavos = parsedAmount!!,
                             type = selectedType,
-                            category = selectedCategory,
+                            category = if (selectedType == TYPE_EXPENSE) selectedCategory
+                                else if (existing?.type == TYPE_INCOME) existing.category
+                                else "Salary",
                             epochDay = selectedEpochDay,
                             note = noteText.trim(),
                             remoteId = existing?.remoteId ?: "",
