@@ -49,7 +49,6 @@ import com.example.moneytracker.ai.AiAnswer
 import com.example.moneytracker.ai.ChatMessage
 import com.example.moneytracker.ai.askGemini
 import com.example.moneytracker.ai.buildDigest
-import com.example.moneytracker.ai.clearApiKey
 import com.example.moneytracker.ai.computeInsights
 import com.example.moneytracker.ai.getApiKey
 import com.example.moneytracker.ai.getModel
@@ -74,9 +73,7 @@ fun AiScreen(state: MoneyUiState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var keySaved by remember { mutableStateOf(getApiKey(context).isNotBlank()) }
-    var keyTail by remember { mutableStateOf(getApiKey(context).takeLast(4)) }
     var showKeyDialog by remember { mutableStateOf(false) }
-    var showHelp by remember { mutableStateOf(false) }
     val payday = remember { currentPaydayStatus(context) }
     val insights = remember(state) { computeInsights(state, payday) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
@@ -88,8 +85,12 @@ fun AiScreen(state: MoneyUiState) {
         val q = question.trim()
         if (q.isEmpty() || thinking) return
         if (!keySaved) {
-            showKeyDialog = true
-            return
+            // Key may have been added via Account settings while this tab was open.
+            keySaved = getApiKey(context).isNotBlank()
+            if (!keySaved) {
+                showKeyDialog = true
+                return
+            }
         }
         messages += ChatMessage(true, q)
         input = ""
@@ -104,8 +105,8 @@ fun AiScreen(state: MoneyUiState) {
         }
     }
 
-    // Item count is deterministic: key card + 2 headers + insights + messages + typing row.
-    val totalItems = 3 + insights.size + messages.size + if (thinking) 1 else 0
+    // Item count is deterministic: 2 headers + insights + messages + typing row.
+    val totalItems = 2 + insights.size + messages.size + if (thinking) 1 else 0
     LaunchedEffect(messages.size, thinking) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(totalItems - 1)
     }
@@ -118,74 +119,9 @@ fun AiScreen(state: MoneyUiState) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                if (keySaved) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "🔑 Key saved (••••$keyTail)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { showKeyDialog = true }) { Text("Change") }
-                            TextButton(
-                                onClick = {
-                                    clearApiKey(context)
-                                    keySaved = false
-                                    keyTail = ""
-                                }
-                            ) { Text("Remove") }
-                        }
-                    }
-                } else {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text(
-                                "🔑 Add your free Gemini API key",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "Unlocks the chat below. The key stays on this phone only — never synced, never shared.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { showKeyDialog = true }) { Text("Add key") }
-                                TextButton(onClick = { showHelp = !showHelp }) {
-                                    Text(if (showHelp) "Hide steps" else "How do I get one?")
-                                }
-                            }
-                            if (showHelp) {
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "1. Open aistudio.google.com and sign in\n" +
-                                        "2. Click “Get API key” → “Create API key”\n" +
-                                        "3. Copy the key and paste it here\n" +
-                                        "Free tier, no credit card. Takes 2 minutes.",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            item {
                 Text(
                     "💡 Smart Insights",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -194,10 +130,10 @@ fun AiScreen(state: MoneyUiState) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(insight.emoji, style = MaterialTheme.typography.headlineSmall)
+                        Text(insight.emoji, style = MaterialTheme.typography.titleLarge)
                         Column {
                             Text(insight.title, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(2.dp))
@@ -214,7 +150,7 @@ fun AiScreen(state: MoneyUiState) {
                 Column {
                     Text(
                         "💬 Ask Budget Buddy",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -300,7 +236,7 @@ fun AiScreen(state: MoneyUiState) {
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
                 placeholder = {
-                    Text(if (keySaved) "Ask about your spending…" else "Add API key above to chat")
+                    Text(if (keySaved) "Ask about your spending…" else "Add API key in Account to chat")
                 },
                 singleLine = true,
                 enabled = !thinking,
@@ -323,7 +259,6 @@ fun AiScreen(state: MoneyUiState) {
                 saveApiKey(context, key)
                 saveModel(context, model)
                 keySaved = true
-                keyTail = key.trim().takeLast(4)
                 showKeyDialog = false
             }
         )
@@ -331,7 +266,7 @@ fun AiScreen(state: MoneyUiState) {
 }
 
 @Composable
-private fun KeyDialog(onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+fun KeyDialog(onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     val context = LocalContext.current
     var keyText by remember { mutableStateOf(getApiKey(context)) }
     var modelText by remember { mutableStateOf(getModel(context)) }
