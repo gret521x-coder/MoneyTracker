@@ -2,6 +2,7 @@ package com.example.moneytracker.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,21 +17,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -80,6 +77,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -125,6 +123,24 @@ private val chartColors: List<Color> = listOf(
     Color(0xFF6D4C41)
 )
 
+private fun categoryEmoji(category: String): String = when (category) {
+    "Food" -> "🍔"
+    "Transport" -> "🚕"
+    "Bills" -> "🧾"
+    "Shopping" -> "🛍️"
+    "Salary" -> "💰"
+    else -> "📦"
+}
+
+private fun categoryTint(category: String): Color = when (category) {
+    "Food" -> Color(0xFFE8590C)
+    "Transport" -> Color(0xFF0CA678)
+    "Bills" -> Color(0xFFE03131)
+    "Shopping" -> Color(0xFF7048E8)
+    "Salary" -> Color(0xFF2F9E44)
+    else -> Color(0xFF3B82F6)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoneyTrackerApp(
@@ -158,6 +174,7 @@ fun MoneyTrackerApp(
     var showUpdateDialog by remember { mutableStateOf(false) }
     var downloadStartedFor by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val familyCode by session.familyId.collectAsState()
 
     // Silent-update: fire the system installer exactly once per version, right
     // when the background download lands. If the user backs out, the top-bar
@@ -367,7 +384,6 @@ fun MoneyTrackerApp(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (selectedTab == 1) FamilyBar(session = session)
             Box(modifier = Modifier.weight(1f)) {
                 if (selectedTab == 0) {
                     FamilyScreen(session = session)
@@ -378,6 +394,11 @@ fun MoneyTrackerApp(
                         onSetBudget = { showBudgetDialog = true },
                         payday = payday,
                         onSetPayday = { showPaydayDialog = true },
+                        onAdd = {
+                            editingTransaction = null
+                            showTransactionDialog = true
+                        },
+                        familyCode = familyCode,
                         onEdit = {
                             editingTransaction = it
                             showTransactionDialog = true
@@ -539,90 +560,6 @@ fun MoneyTrackerApp(
 }
 
 @Composable
-private fun FamilyBar(session: SessionViewModel) {
-    val context = LocalContext.current
-    val familyId by session.familyId.collectAsState()
-    val syncStatus by session.syncStatus.collectAsState()
-    val skipped by session.offlineSkipped.collectAsState()
-
-    if (!session.configured) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            Text(
-                "Offline mode — family sync is not set up yet.",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(12.dp)
-            )
-        }
-        return
-    }
-    if (skipped) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "You're browsing offline",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = { session.unskip() }) {
-                    Text("Sign in")
-                }
-            }
-        }
-        return
-    }
-    if (familyId == null) return // AuthGate handles sign-in / family setup
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Family: $familyId",
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    "Sync: $syncStatus",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(
-                onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Family code", familyId))
-                }
-            ) {
-                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy family code")
-            }
-        }
-    }
-}
-
-@Composable
 private fun MoneySection(
     state: MoneyUiState,
     onShiftMonth: (Long) -> Unit,
@@ -631,7 +568,9 @@ private fun MoneySection(
     onSetPayday: () -> Unit,
     onEdit: (TransactionEntity) -> Unit,
     onDelete: (TransactionEntity) -> Unit,
-    onPayBill: (Bill) -> Unit
+    onPayBill: (Bill) -> Unit,
+    onAdd: () -> Unit,
+    familyCode: String?
 ) {
     var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills
     Column(modifier = Modifier.fillMaxSize()) {
@@ -663,7 +602,9 @@ private fun MoneySection(
                     onSetBudget = onSetBudget,
                     payday = payday,
                     onSetPayday = onSetPayday,
-                    onViewAll = { moneySubTab = 1 }
+                    onViewAll = { moneySubTab = 1 },
+                    onAdd = onAdd,
+                    familyCode = familyCode
                 )
             } else if (moneySubTab == 1) {
                 History(
@@ -685,7 +626,9 @@ private fun Dashboard(
     onSetBudget: () -> Unit,
     payday: PaydayStatus?,
     onSetPayday: () -> Unit,
-    onViewAll: () -> Unit
+    onViewAll: () -> Unit,
+    onAdd: () -> Unit,
+    familyCode: String?
 ) {
     LazyColumn(
         modifier = Modifier
@@ -696,15 +639,27 @@ private fun Dashboard(
         item {
             val hour = LocalTime.now().hour
             val greet = when (hour) {
-                in 5..11 -> "Good morning"
-                in 12..17 -> "Good afternoon"
-                else -> "Good evening"
+                in 5..11 -> "Good morning ☀️"
+                in 12..17 -> "Good afternoon 🌤️"
+                else -> "Good evening 🌙"
             }
             val mine = FamilySync.ownerName().substringBefore(" ").ifBlank { "there" }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        greet,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Today, ${LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))} · $mine",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -721,42 +676,67 @@ private fun Dashboard(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
-                Column {
-                    Text(
-                        "$greet 👋",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "$mine · ${LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
         item {
             MonthSelector(state = state, onShift = onShiftMonth)
         }
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Text(
-                        "CURRENT BALANCE",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimary
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.colorScheme.tertiary
+                                    )
+                                )
+                            )
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(120.dp)
+                            .align(Alignment.TopEnd)
+                            .background(
+                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.12f),
+                                CircleShape
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(80.dp)
+                            .align(Alignment.BottomStart)
+                            .background(
+                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.10f),
+                                CircleShape
+                            )
+                    )
+                    Column(Modifier.padding(20.dp)) {
+                        Text(
+                            "Available Balance",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
                     Text(
                         money(state.balance),
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (familyCode != null) "💳 •••• ${familyCode.takeLast(4)}" else "💳 Family wallet",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Text(
+                        "CARD HOLDER  ${FamilySync.ownerName().ifBlank { "—" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -807,6 +787,28 @@ private fun Dashboard(
                             Text("Set a spending limit →", color = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
+                    }
+                }
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Button(
+                    onClick = onAdd,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add expense")
+                }
+                OutlinedButton(
+                    onClick = onViewAll,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Transactions")
                 }
             }
         }
@@ -853,7 +855,7 @@ private fun Dashboard(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
-                    Text("Spending by category", style = MaterialTheme.typography.titleMedium)
+                    Text("Spending Breakdown", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     CategoryDonut(expenses = state.categoryExpenses)
                 }
@@ -862,7 +864,7 @@ private fun Dashboard(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
-                    Text("Spending by member", style = MaterialTheme.typography.titleMedium)
+                    Text("Family spending", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     val mine = FamilySync.ownerName()
                     val byMember = state.monthlyTransactions
@@ -903,12 +905,12 @@ private fun Dashboard(
                 Column(Modifier.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "Recent expenses",
+                            "Recent Expenses",
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = onViewAll) {
-                            Text("View all")
+                            Text("View All ›")
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -928,13 +930,16 @@ private fun Dashboard(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(10.dp)
+                                        .size(40.dp)
                                         .background(
-                                            chartColors[(t.category.hashCode() and Int.MAX_VALUE) % chartColors.size],
-                                            CircleShape
+                                            categoryTint(t.category).copy(alpha = 0.15f),
+                                            RoundedCornerShape(12.dp)
                                         )
-                                )
+                                ) {
+                                    Text(categoryEmoji(t.category))
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(t.category, fontWeight = FontWeight.SemiBold)
                                     Text(
@@ -1074,6 +1079,11 @@ private fun CategoryDonut(expenses: Map<String, Long>) {
                     Text(
                         "${(amount * 100 / total).toInt()}%",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        money(amount),
+                        style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -1103,32 +1113,26 @@ private fun History(
             .fillMaxSize()
             .padding(16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "All transactions, all time",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                val fOut = filtered.filter { it.type == TYPE_EXPENSE }.sumOf { it.amountCentavos }
-                val fIn = filtered.filter { it.type == TYPE_INCOME }.sumOf { it.amountCentavos }
-                Text(
-                    "${filtered.size} items · ${money(fIn)} in · ${money(fOut)} out",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            FilterMenu(
-                selectedType = typeFilter,
-                selectedCategory = categoryFilter,
-                onTypeSelected = { typeFilter = it },
-                onCategorySelected = { categoryFilter = it }
-            )
-        }
-        Spacer(Modifier.height(12.dp))
+        Text(
+            "Transactions",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
+        )
+        val fOut = filtered.filter { it.type == TYPE_EXPENSE }.sumOf { it.amountCentavos }
+        val fIn = filtered.filter { it.type == TYPE_INCOME }.sumOf { it.amountCentavos }
+        Text(
+            "${filtered.size} items · ${money(fIn)} in · ${money(fOut)} out",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        FilterMenu(
+            selectedType = typeFilter,
+            selectedCategory = categoryFilter,
+            onTypeSelected = { typeFilter = it },
+            onCategorySelected = { categoryFilter = it }
+        )
+        Spacer(Modifier.height(8.dp))
         if (filtered.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -1137,39 +1141,72 @@ private fun History(
                 Text("No transactions found for these filters.")
             }
         } else {
+            val today = LocalDate.now().toEpochDay()
+            val grouped = remember(filtered) {
+                filtered.sortedByDescending { it.epochDay }.groupBy { it.epochDay }
+            }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filtered, key = { it.id }) { transaction ->
-                    val dismissState = rememberSwipeToDismissBoxState(
-                        confirmValueChange = { value ->
-                            if (value == SwipeToDismissBoxValue.EndToStart) {
-                                onDelete(transaction)
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                    )
-                    SwipeToDismissBox(
-                        state = dismissState,
-                        backgroundContent = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "Delete",
-                                    tint = MaterialTheme.colorScheme.error
+                grouped.forEach { (day, txns) ->
+                    item(key = "day-$day") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                when (day) {
+                                    today -> "Today"
+                                    today - 1 -> "Yesterday"
+                                    else -> dateFormat.format(LocalDate.ofEpochDay(day))
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            val dayOut = txns.filter { it.type == TYPE_EXPENSE }.sumOf { it.amountCentavos }
+                            if (dayOut > 0) {
+                                Text(
+                                    money(dayOut),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                    ) {
-                        TransactionRow(
-                            transaction = transaction,
-                            onEdit = { onEdit(transaction) }
+                    }
+                    items(txns, key = { it.id }) { transaction ->
+                        val dismissState = rememberSwipeToDismissBoxState(
+                            confirmValueChange = { value ->
+                                if (value == SwipeToDismissBoxValue.EndToStart) {
+                                    onDelete(transaction)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                         )
+                        SwipeToDismissBox(
+                            state = dismissState,
+                            backgroundContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "Delete",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        ) {
+                            TransactionRow(
+                                transaction = transaction,
+                                onEdit = { onEdit(transaction) }
+                            )
+                        }
                     }
                 }
             }
@@ -1177,6 +1214,7 @@ private fun History(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterMenu(
     selectedType: String?,
@@ -1184,66 +1222,76 @@ private fun FilterMenu(
     onTypeSelected: (String?) -> Unit,
     onCategorySelected: (String?) -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(Icons.Filled.FilterList, contentDescription = "Filter")
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            DropdownMenuItem(
-                text = { Text("All types") },
-                leadingIcon = {
-                    if (selectedType == null) Icon(Icons.Filled.Check, contentDescription = null)
-                },
-                onClick = {
-                    onTypeSelected(null)
-                    expanded = false
+    var typeExpanded by remember { mutableStateOf(false) }
+    var catExpanded by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box {
+            FilterChip(
+                selected = selectedType != null,
+                onClick = { typeExpanded = true },
+                label = {
+                    Text(
+                        when (selectedType) {
+                            TYPE_INCOME -> "Income"
+                            TYPE_EXPENSE -> "Expenses"
+                            else -> "All"
+                        }
+                    )
                 }
             )
-            DropdownMenuItem(
-                text = { Text("Income") },
-                leadingIcon = {
-                    if (selectedType == TYPE_INCOME) Icon(Icons.Filled.Check, contentDescription = null)
-                },
-                onClick = {
-                    onTypeSelected(TYPE_INCOME)
-                    expanded = false
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Expense") },
-                leadingIcon = {
-                    if (selectedType == TYPE_EXPENSE) Icon(Icons.Filled.Check, contentDescription = null)
-                },
-                onClick = {
-                    onTypeSelected(TYPE_EXPENSE)
-                    expanded = false
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("All categories") },
-                leadingIcon = {
-                    if (selectedCategory == null) Icon(Icons.Filled.Check, contentDescription = null)
-                },
-                onClick = {
-                    onCategorySelected(null)
-                    expanded = false
-                }
-            )
-            categories.forEach { category ->
+            DropdownMenu(
+                expanded = typeExpanded,
+                onDismissRequest = { typeExpanded = false }
+            ) {
                 DropdownMenuItem(
-                    text = { Text(category) },
+                    text = { Text("All") },
                     leadingIcon = {
-                        if (selectedCategory == category) Icon(Icons.Filled.Check, contentDescription = null)
+                        if (selectedType == null) Icon(Icons.Filled.Check, contentDescription = null)
                     },
-                    onClick = {
-                        onCategorySelected(category)
-                        expanded = false
-                    }
+                    onClick = { onTypeSelected(null); typeExpanded = false }
                 )
+                DropdownMenuItem(
+                    text = { Text("Income") },
+                    leadingIcon = {
+                        if (selectedType == TYPE_INCOME) Icon(Icons.Filled.Check, contentDescription = null)
+                    },
+                    onClick = { onTypeSelected(TYPE_INCOME); typeExpanded = false }
+                )
+                DropdownMenuItem(
+                    text = { Text("Expenses") },
+                    leadingIcon = {
+                        if (selectedType == TYPE_EXPENSE) Icon(Icons.Filled.Check, contentDescription = null)
+                    },
+                    onClick = { onTypeSelected(TYPE_EXPENSE); typeExpanded = false }
+                )
+            }
+        }
+        Box {
+            FilterChip(
+                selected = selectedCategory != null,
+                onClick = { catExpanded = true },
+                label = { Text(selectedCategory ?: "All categories") }
+            )
+            DropdownMenu(
+                expanded = catExpanded,
+                onDismissRequest = { catExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("All categories") },
+                    leadingIcon = {
+                        if (selectedCategory == null) Icon(Icons.Filled.Check, contentDescription = null)
+                    },
+                    onClick = { onCategorySelected(null); catExpanded = false }
+                )
+                categories.forEach { category ->
+                    DropdownMenuItem(
+                        text = { Text(category) },
+                        leadingIcon = {
+                            if (selectedCategory == category) Icon(Icons.Filled.Check, contentDescription = null)
+                        },
+                        onClick = { onCategorySelected(category); catExpanded = false }
+                    )
+                }
             }
         }
     }
@@ -1254,13 +1302,32 @@ private fun TransactionRow(
     transaction: TransactionEntity,
     onEdit: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(
+                        categoryTint(transaction.category).copy(alpha = 0.15f),
+                        RoundedCornerShape(14.dp)
+                    )
+            ) {
+                Text(
+                    categoryEmoji(transaction.category),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     transaction.category +
@@ -1282,14 +1349,11 @@ private fun TransactionRow(
                 if (transaction.type == TYPE_INCOME) "+${money(transaction.amountCentavos)}" else money(transaction.amountCentavos),
                 fontWeight = FontWeight.Bold,
                 color = if (transaction.type == TYPE_INCOME) {
-                    Color(0xFF006A6A)
+                    Color(0xFF2F9E44)
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 }
             )
-            IconButton(onClick = onEdit) {
-                Icon(Icons.Filled.Edit, contentDescription = "Edit")
-            }
         }
     }
 }
