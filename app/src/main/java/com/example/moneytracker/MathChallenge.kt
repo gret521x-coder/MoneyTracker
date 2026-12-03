@@ -41,3 +41,40 @@ fun generateEasyProblem(rng: Random = Random): MathProblem = when (rng.nextInt(4
         MathProblem("$b ÷ $c + $a", q + a)
     }
 }
+
+/**
+ * Medium prank-round MDAS: parentheses or 3 operations, still 6th grade.
+ * Whole positive answers only, division always exact.
+ */
+fun generateMediumProblem(rng: Random = Random): MathProblem = when (rng.nextInt(4)) {
+    // (a + b) × c
+    0 -> {
+        val a = rng.nextInt(2, 13)
+        val b = rng.nextInt(2, 13)
+        val c = rng.nextInt(2, 10)
+        MathProblem("($a + $b) × $c", (a + b) * c)
+    }
+    // a × (b − c)
+    1 -> {
+        val b = rng.nextInt(5, 16)
+        val c = rng.nextInt(2, b)
+        val a = rng.nextInt(2, 10)
+        MathProblem("$a × ($b − $c)", a * (b - c))
+    }
+    // (a + b) ÷ c (exact division)
+    2 -> {
+        val c = rng.nextInt(2, 10)
+        val q = rng.nextInt(2, 13)
+        val s = c * q
+        val a = rng.nextInt(1, s)
+        MathProblem("($a + ${s - a}) ÷ $c", q)
+    }
+    // a + b × c − d (kept positive)
+    else -> {
+        val b = rng.nextInt(2, 10)
+        val c = rng.nextInt(2, 10)
+        val a = rng.nextInt(2, 21)
+        val d = rng.nextInt(1, a + b * c)
+        MathProblem("$a + $b × $c − $d", a + b * c - d)
+    }
+}
