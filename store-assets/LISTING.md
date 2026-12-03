@@ -34,6 +34,7 @@ FEATURES
 • Live family map with driving/walking status
 • Member battery levels, map styles & 5 color themes
 • Realtime live tracking while moving
+• Satellite view & offline maps
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

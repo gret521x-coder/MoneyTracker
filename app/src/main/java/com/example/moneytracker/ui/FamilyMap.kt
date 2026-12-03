@@ -3,22 +3,32 @@ package com.example.moneytracker.ui
 import android.animation.ValueAnimator
 import android.content.Context
 import android.view.animation.LinearInterpolator
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +44,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.sync.MemberLocation
 import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.cachemanager.CacheManager
 import org.osmdroid.tileprovider.tilesource.ITileSource
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -48,21 +59,24 @@ import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 
 private const val MAP_PREFS = "family_map"
 private const val KEY_STYLE = "map_style"
+private const val KEY_OFFLINE = "offline_mode"
 private const val TRAIL_MAX_POINTS = 120
 
 /**
- * Free basemap styles (no API keys). CARTO tiles are the default because
+ * Free basemap styles. CARTO tiles are the default because
  * OpenStreetMap's volunteer servers aggressively rate-limit/block app
- * traffic; classic OSM streets stay available as an option.
+ * traffic; Esri satellite needs no key; OSM streets stay as an option.
  */
 enum class MapStyle(val displayName: String, val chip: String) {
     LIGHT("Light", "☀️ Light"),
     DARK("Dark", "🌙 Dark"),
+    SATELLITE("Satellite", "🛰️ Satellite"),
     STREETS("Streets", "🛣️ Streets");
 
     fun next(): MapStyle = when (this) {
         LIGHT -> DARK
-        DARK -> STREETS
+        DARK -> SATELLITE
+        SATELLITE -> STREETS
         STREETS -> LIGHT
     }
 }
@@ -81,6 +95,15 @@ private fun saveMapStyle(context: Context, style: MapStyle) {
         .edit().putString(KEY_STYLE, style.name).apply()
 }
 
+private fun loadOfflineMode(context: Context): Boolean =
+    context.getSharedPreferences(MAP_PREFS, Context.MODE_PRIVATE)
+        .getBoolean(KEY_OFFLINE, false)
+
+private fun saveOfflineMode(context: Context, offline: Boolean) {
+    context.getSharedPreferences(MAP_PREFS, Context.MODE_PRIVATE)
+        .edit().putBoolean(KEY_OFFLINE, offline).apply()
+}
+
 private class CartoTileSource(style: String, apiKey: String) : OnlineTileSourceBase(
     "Carto-$style",
     0, 20, 256, ".png",
@@ -95,10 +118,24 @@ private class CartoTileSource(style: String, apiKey: String) : OnlineTileSourceB
     }
 }
 
+/** Free Esri satellite imagery — no key needed. Note z/y/x URL order. */
+private class EsriSatelliteSource : OnlineTileSourceBase(
+    "Esri-Satellite",
+    0, 19, 256, "",
+    arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/"),
+    "Imagery © Esri, Maxar, Earthstar Geographics"
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        return baseUrl + MapTileIndex.getZoom(pMapTileIndex) + "/" +
+            MapTileIndex.getY(pMapTileIndex) + "/" +
+            MapTileIndex.getX(pMapTileIndex)
+    }
+}
+
 private fun cartoStyle(style: MapStyle): String = when (style) {
     MapStyle.LIGHT -> "light_all" // Positron
     MapStyle.DARK -> "dark_all" // Dark Matter
-    MapStyle.STREETS -> "voyager" // unused: Streets uses OSM directly
+    else -> "voyager" // unused: only Light/Dark use CARTO
 }
 
 /**
@@ -107,6 +144,7 @@ private fun cartoStyle(style: MapStyle): String = when (style) {
  */
 private fun sourceFor(style: MapStyle): ITileSource {
     if (style == MapStyle.STREETS) return TileSourceFactory.MAPNIK
+    if (style == MapStyle.SATELLITE) return EsriSatelliteSource()
     val key = BuildConfig.CARTO_API_KEY
     if (key.isBlank()) return TileSourceFactory.MAPNIK
     return CartoTileSource(cartoStyle(style), key)
@@ -114,6 +152,7 @@ private fun sourceFor(style: MapStyle): ITileSource {
 
 private fun attributionFor(style: MapStyle): String = when (style) {
     MapStyle.STREETS -> "© OpenStreetMap contributors"
+    MapStyle.SATELLITE -> "Imagery © Esri, Maxar, Earthstar Geographics"
     else -> "© OpenStreetMap · © CARTO"
 }
 
@@ -132,7 +171,8 @@ private fun trailColorFor(uid: String): Int =
 /**
  * Interactive family map (free basemaps — no API key).
  * Shows every sharing member as a tappable pin, with smooth live movement
- * and a breadcrumb trail of where each member has been.
+ * and a breadcrumb trail of where each member has been. The visible area
+ * can be saved for offline use.
  *
  * @param focus when [focusSeq] changes, the map centers on this member.
  */
@@ -152,6 +192,13 @@ fun FamilyMap(
     var style by remember { mutableStateOf(loadMapStyle(context, systemDark)) }
     var appliedStyle by remember { mutableStateOf<MapStyle?>(null) }
     var lastFocusSeq by remember { mutableIntStateOf(focusSeq) }
+    var offlineMode by remember { mutableStateOf(loadOfflineMode(context)) }
+
+    // Offline download progress.
+    var dlActive by remember { mutableStateOf(false) }
+    var dlProgress by remember { mutableFloatStateOf(0f) }
+    var dlText by remember { mutableStateOf("") }
+    var cacheMgr by remember { mutableStateOf<CacheManager?>(null) }
 
     // Live-movement state (local only — trails live for this session).
     val trails = remember { mutableMapOf<String, MutableList<GeoPoint>>() }
@@ -203,6 +250,56 @@ fun FamilyMap(
         }
     }
 
+    /** Save the visible area into the offline tile cache. */
+    fun startOfflineDownload(map: MapView) {
+        val zoom = map.zoomLevelDouble.toInt()
+        if (zoom < 12) {
+            Toast.makeText(context, "Zoom in closer first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val mgr = CacheManager(map)
+        cacheMgr = mgr
+        dlActive = true
+        dlProgress = 0f
+        dlText = "Starting…"
+        val zoomMax = minOf(zoom + 2, 17)
+        runCatching {
+            mgr.downloadAreaAsync(
+                context, map.boundingBox, zoom, zoomMax,
+                object : CacheManager.CacheManagerCallback {
+                    var total = 0
+                    override fun downloadStarted() {
+                        map.post { dlText = "Downloading…" }
+                    }
+                    override fun setPossibleTilesInArea(n: Int) {
+                        total = n
+                    }
+                    override fun updateProgress(progress: Int, currentZoom: Int, zoomMin: Int, zoomMax: Int) {
+                        map.post {
+                            dlText = "$progress / $total tiles (z$currentZoom)"
+                            if (total > 0) dlProgress = progress.toFloat() / total
+                        }
+                    }
+                    override fun onTaskComplete() {
+                        map.post {
+                            dlActive = false
+                            Toast.makeText(context, "Offline map saved ✓", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    override fun onTaskFailed(errors: Int) {
+                        map.post {
+                            dlActive = false
+                            Toast.makeText(context, "Saved with $errors errors", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+        }.onFailure {
+            dlActive = false
+            Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -214,6 +311,7 @@ fun FamilyMap(
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
+            runCatching { cacheMgr?.cancelAllJobs() }
             animators.values.forEach { runCatching { it.cancel() } }
             animators.clear()
             mapRef?.onDetach()
@@ -240,6 +338,7 @@ fun FamilyMap(
                     setTileSource(sourceFor(style))
                     appliedStyle = style
                     setMultiTouchControls(true)
+                    setUseDataConnection(!offlineMode)
                     controller.setZoom(13.0)
                     runCatching {
                         val myOverlay = MyLocationNewOverlay(
@@ -256,6 +355,7 @@ fun FamilyMap(
                     appliedStyle = style
                     map.setTileSource(sourceFor(style))
                 }
+                map.setUseDataConnection(!offlineMode)
                 map.overlays.removeAll { it is Marker || it is Polyline }
                 val points = mutableListOf<GeoPoint>()
                 for ((uid, loc) in locations) {
@@ -303,24 +403,48 @@ fun FamilyMap(
             },
             modifier = Modifier.fillMaxSize()
         )
-        // Map style switcher.
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            tonalElevation = 4.dp,
+        // Map style switcher + offline toggle.
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(12.dp)
-                .clickable {
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                tonalElevation = 4.dp,
+                modifier = Modifier.clickable {
                     style = style.next()
                     saveMapStyle(context, style)
                 }
-        ) {
-            Text(
-                style.chip,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-            )
+            ) {
+                Text(
+                    style.chip,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                tonalElevation = 4.dp,
+                modifier = Modifier.clickable {
+                    offlineMode = !offlineMode
+                    saveOfflineMode(context, offlineMode)
+                    Toast.makeText(
+                        context,
+                        if (offlineMode) "Offline mode: cached maps only" else "Online mode",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            ) {
+                Text(
+                    if (offlineMode) "📴 Offline" else "📶 Online",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
         }
         // Required basemap attribution.
         Text(
@@ -331,18 +455,61 @@ fun FamilyMap(
                 .align(Alignment.BottomStart)
                 .padding(12.dp)
         )
-        FloatingActionButton(
-            onClick = {
-                val map = mapRef ?: return@FloatingActionButton
-                val points = locations.values.map { GeoPoint(it.lat, it.lng) }
-                map.post { fitAll(map, points) }
-            },
+        // Save-offline + fit-all buttons.
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(12.dp)
         ) {
-            Icon(Icons.Filled.MyLocation, contentDescription = "Fit family")
+            SmallFloatingActionButton(
+                onClick = {
+                    val map = mapRef ?: return@SmallFloatingActionButton
+                    startOfflineDownload(map)
+                }
+            ) {
+                Icon(Icons.Filled.Download, contentDescription = "Save offline map")
+            }
+            FloatingActionButton(
+                onClick = {
+                    val map = mapRef ?: return@FloatingActionButton
+                    val points = locations.values.map { GeoPoint(it.lat, it.lng) }
+                    map.post { fitAll(map, points) }
+                }
+            ) {
+                Icon(Icons.Filled.MyLocation, contentDescription = "Fit family")
+            }
         }
+    }
+
+    if (dlActive) {
+        AlertDialog(
+            onDismissRequest = { /* must finish or cancel */ },
+            title = { Text("Saving offline map") },
+            text = {
+                Column {
+                    Text(dlText)
+                    LinearProgressIndicator(
+                        progress = { dlProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        runCatching { cacheMgr?.cancelAllJobs() }
+                        dlActive = false
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 
