@@ -430,72 +430,6 @@ fun FamilyMap(
         }.getOrNull()
     }
 
-    /** Places one pin: solo badge pin, or a fused "together" pin for groups. */
-    fun placeMarker(map: MapView, uids: List<String>) {
-        if (uids.size == 1) {
-            val uid = uids[0]
-            val loc = locations[uid] ?: return
-            val point = GeoPoint(loc.lat, loc.lng)
-            val battery = if (loc.battery in 0..100) " · 🔋${loc.battery}%" else ""
-            val badge = badgePin(uid, loc)
-            val marker = Marker(map).apply {
-                title = names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
-                val winSpeed = if (loc.speedMps >= 0 && loc.activity != "still") {
-                    " ${(loc.speedMps * 3.6f).roundToInt()} km/h"
-                } else ""
-                snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)}$winSpeed · ${timeAgo(loc.updatedAt)}$battery"
-                if (badge != null) {
-                    icon = badge
-                }
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            }
-            animateMarker(map, uid, marker, point)
-            map.overlays.add(marker)
-            return
-        }
-        // Together pin at the centroid with stacked photos.
-        val members = uids.mapNotNull { uid -> locations[uid]?.let { uid to it } }
-        if (members.size < 2) return
-        val center = GeoPoint(
-            members.sumOf { it.second.lat } / members.size,
-            members.sumOf { it.second.lng } / members.size
-        )
-        val key = "together:" + members.map { it.first }.sorted().joinToString("+")
-        val contentKey = key + "|" + members.joinToString(",") { (uid, _) ->
-            photos[uid]?.let { System.identityHashCode(it) } ?: 0
-        }
-        val cached = pinDrawables[key]
-        val icon = if (cached != null && cached.first == contentKey) {
-            cached.second
-        } else {
-            runCatching {
-                BitmapDrawable(
-                    context.resources,
-                    clusterPinBitmap(context, members.map { photos[it.first] })
-                ).also { pinDrawables[key] = contentKey to it }
-            }.getOrNull() ?: return
-        }
-        val displayNames = members.map { (uid, loc) ->
-            names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
-        }
-        val title = if (displayNames.size <= 3) displayNames.joinToString(", ")
-        else displayNames.take(2).joinToString(", ") + " +${displayNames.size - 2}"
-        val acts = members.map { it.second.activity }.distinct()
-        val freshest = members.maxOf { it.second.updatedAt }
-        val snippet = if (acts.size == 1) {
-            "${activityEmoji(acts[0])}${activityLabel(acts[0])} · ${timeAgo(freshest)}"
-        } else {
-            "👥 ${members.size} together · ${timeAgo(freshest)}"
-        }
-        val marker = Marker(map).apply {
-            this.title = title
-            this.snippet = snippet
-            this.icon = icon
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-        }
-        animateMarker(map, key, marker, center)
-        map.overlays.add(marker)
-    }
 
     /** Glide a pin from its last shown spot to the new one. */
     fun animateMarker(map: MapView, uid: String, marker: Marker, target: GeoPoint) {
@@ -529,6 +463,73 @@ fun FamilyMap(
             marker.position = target
             shownPos[uid] = target
         }
+    }
+
+    /** Places one pin: solo badge pin, or a fused "together" pin for groups. */
+    fun placeMarker(map: MapView, uids: List<String>) {
+        if (uids.size == 1) {
+            val uid = uids[0]
+            val loc = locations[uid] ?: return
+            val point = GeoPoint(loc.lat, loc.lng)
+            val battery = if (loc.battery in 0..100) " · 🔋${loc.battery}%" else ""
+            val badge = badgePin(uid, loc)
+            val marker = Marker(map).apply {
+                title = names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
+                val winSpeed = if (loc.speedMps >= 0 && loc.activity != "still") {
+                    " ${(loc.speedMps * 3.6f).roundToInt()} km/h"
+                } else ""
+                snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)}$winSpeed · ${timeAgo(loc.updatedAt)}$battery"
+                if (badge != null) {
+                    icon = badge
+                }
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            }
+            animateMarker(map, uid, marker, point)
+            map.overlays.add(marker)
+            return
+        }
+        // Together pin at the centroid with stacked photos.
+        val members = uids.mapNotNull { uid -> locations[uid]?.let { uid to it } }
+        if (members.size < 2) return
+        val center = GeoPoint(
+            members.sumOf { it.second.lat } / members.size,
+            members.sumOf { it.second.lng } / members.size
+        )
+        val key = "together:" + members.map { it.first }.sorted().joinToString("+")
+        val contentKey = key + "|" + members.joinToString(",") { (uid, _) ->
+            photos[uid]?.let { System.identityHashCode(it).toString() } ?: "0"
+        }
+        val cached = pinDrawables[key]
+        val icon = if (cached != null && cached.first == contentKey) {
+            cached.second
+        } else {
+            runCatching {
+                BitmapDrawable(
+                    context.resources,
+                    clusterPinBitmap(context, members.map { photos[it.first] })
+                ).also { pinDrawables[key] = contentKey to it }
+            }.getOrNull() ?: return
+        }
+        val displayNames = members.map { (uid, loc) ->
+            names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
+        }
+        val title = if (displayNames.size <= 3) displayNames.joinToString(", ")
+        else displayNames.take(2).joinToString(", ") + " +${displayNames.size - 2}"
+        val acts = members.map { it.second.activity }.distinct()
+        val freshest = members.maxOf { it.second.updatedAt }
+        val snippet = if (acts.size == 1) {
+            "${activityEmoji(acts[0])}${activityLabel(acts[0])} · ${timeAgo(freshest)}"
+        } else {
+            "👥 ${members.size} together · ${timeAgo(freshest)}"
+        }
+        val marker = Marker(map).apply {
+            this.title = title
+            this.snippet = snippet
+            this.icon = icon
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+        }
+        animateMarker(map, key, marker, center)
+        map.overlays.add(marker)
     }
 
     /** Save the visible area into the offline tile cache. */
