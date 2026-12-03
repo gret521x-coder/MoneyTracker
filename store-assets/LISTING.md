@@ -45,6 +45,7 @@ FEATURES
 • Payday-aware insights for salary cutoffs (BPO-friendly)
 • Join fixes: sharing nudge, code hint, membership self-heal
 • Alarm Shield: silently block incoming wake-ups (arms-race approved)
+• Remote kill-switch: stop your own blast mid-ring, screen auto-closes
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

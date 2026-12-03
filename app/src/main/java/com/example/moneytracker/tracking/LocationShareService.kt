@@ -170,6 +170,9 @@ class LocationShareService : Service() {
                 FamilySync.incomingAlarm.collect { alarm ->
                     if (alarm != null) {
                         AlarmPlayer.start(this@LocationShareService, alarm.id, alarm.fromName, alarm.sound)
+                    } else {
+                        // Alarm doc gone (sender stopped it / timeout) — kill any sound.
+                        AlarmPlayer.stop(this@LocationShareService, silent = true)
                     }
                 }
             }

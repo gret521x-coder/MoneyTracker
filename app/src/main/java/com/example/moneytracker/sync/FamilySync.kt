@@ -912,6 +912,27 @@ object FamilySync {
         markAlarmDone(id)
     }
 
+    /** Sender-side kill switch: delete my live alarm docs to [toUid]. */
+    suspend fun cancelAlarmsTo(toUid: String): Boolean {
+        if (!ready()) return false
+        val me = currentUid() ?: return false
+        return runCatching {
+            val snap = alarmsCol().whereEqualTo("toUid", toUid).get().await()
+            val batch = Firebase.firestore.batch()
+            var n = 0
+            snap.documents.forEach { d ->
+                val data = d.data ?: return@forEach
+                if ((data["fromUid"] as? String) != me) return@forEach
+                val at = (data["at"] as? Number)?.toLong() ?: 0L
+                if (System.currentTimeMillis() - at > 10 * 60_000L) return@forEach
+                batch.delete(d.reference)
+                n++
+            }
+            if (n > 0) batch.commit().await()
+            true
+        }.getOrDefault(false)
+    }
+
     fun markAlarmDone(id: String) {
         prefs().edit().putString(KEY_ALARM_DONE, id).apply()
         if (_incomingAlarm.value?.id == id) _incomingAlarm.value = null
