@@ -24,8 +24,8 @@ private const val KEY_API = "gemini_api_key"
 private const val KEY_MODEL = "gemini_model"
 
 /** Free-tier default. Changeable in the app if Google renames models. */
-const val DEFAULT_MODEL = "gemini-2.5-flash-lite"
-private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+private const val FALLBACK_MODEL = "gemini-3.8-flash"
 
 // ---------- local key storage (this phone only, never synced) ----------
 
@@ -43,10 +43,16 @@ fun clearApiKey(context: Context) {
         .edit().remove(KEY_API).apply()
 }
 
-fun getModel(context: Context): String =
-    context.getSharedPreferences(AI_PREFS, Context.MODE_PRIVATE)
-        .getString(KEY_MODEL, DEFAULT_MODEL)?.trim()?.ifBlank { DEFAULT_MODEL }
+fun getModel(context: Context): String {
+    val prefs = context.getSharedPreferences(AI_PREFS, Context.MODE_PRIVATE)
+    val saved = prefs.getString(KEY_MODEL, DEFAULT_MODEL)?.trim()?.ifBlank { DEFAULT_MODEL }
         ?: DEFAULT_MODEL
+    // Dead-model migration (Dec 2026): 2.x IDs are retired — move to 3.x.
+    return if (saved.startsWith("gemini-2")) {
+        prefs.edit().putString(KEY_MODEL, DEFAULT_MODEL).apply()
+        DEFAULT_MODEL
+    } else saved
+}
 
 fun saveModel(context: Context, model: String) {
     context.getSharedPreferences(AI_PREFS, Context.MODE_PRIVATE)

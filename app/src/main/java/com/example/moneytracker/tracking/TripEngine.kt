@@ -49,6 +49,9 @@ object TripEngine {
     private var hasLast = false
     private val points = mutableListOf<TripPoint>()
 
+    /** Fired once when a trip starts (service publishes the drive event). */
+    var onTripStarted: ((lat: Double, lng: Double, at: Long) -> Unit)? = null
+
     /**
      * Feeds one location fix through the state machine. Returns a finished
      * [Trip] exactly when a qualifying trip ends, else null.
@@ -106,6 +109,7 @@ object TripEngine {
         if (hasLast) points.add(TripPoint(lastLat, lastLng, lastTime))
         points.add(TripPoint(lat, lng, time))
         fastStreak = 0
+        onTripStarted?.invoke(lat, lng, time)
     }
 
     private fun appendPoint(lat: Double, lng: Double, time: Long) {

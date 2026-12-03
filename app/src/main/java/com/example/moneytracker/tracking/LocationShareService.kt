@@ -111,9 +111,24 @@ class LocationShareService : Service() {
                 } else if (inferred != null) {
                     FamilySync.setMoving(svc, inferred != "still")
                 }
+                if (speed >= 0 && speed * 3.6f >= 100) {
+                    // Speed guardian: one overspeed ping per 5 min.
+                    val lastOver = geoPrefs().getLong("last_overspeed_at", 0L)
+                    if (loc.time - lastOver > 5 * 60_000L) {
+                        geoPrefs().edit().putLong("last_overspeed_at", loc.time).apply()
+                        FamilySync.publishDriveEvent("overspeed", kmh = (speed * 3.6f).toInt())
+                    }
+                }
                 FamilySync.publishLocation(loc.latitude, loc.longitude, battery, speed, inferred, accuracy)
                 TripEngine.onFix(svc, loc.latitude, loc.longitude, loc.time, speed, accuracy)?.let { trip ->
                     FamilySync.saveTrip(trip)
+                    if (trip.distanceM >= 1000) {
+                        FamilySync.publishDriveEvent(
+                            "finished",
+                            trip.endLat, trip.endLng,
+                            trip.distanceM, (trip.endAt - trip.startAt) / 1000L, trip.maxKmh
+                        )
+                    }
                 }
                 checkArrivals(loc.latitude, loc.longitude)
                 checkBatteryAlert(battery)
@@ -176,6 +191,11 @@ class LocationShareService : Service() {
         super.onCreate()
         AlarmPlayer.recoverUnrestoredVolume(this)
         TripEngine.restore(this)
+        TripEngine.onTripStarted = { lat, lng, _ ->
+            scope.launch {
+                FamilySync.publishDriveEvent("started", lat, lng)
+            }
+        }
         insideNow = geoPrefs().getStringSet("inside", emptySet())?.toMutableSet() ?: mutableSetOf()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
@@ -269,6 +289,7 @@ class LocationShareService : Service() {
     }
 
     override fun onDestroy() {
+        TripEngine.onTripStarted = null
         runCatching {
             LocationServices.getFusedLocationProviderClient(this)
                 .removeLocationUpdates(callback)

@@ -61,6 +61,9 @@ FEATURES
 • Auto trip log: drives detected + saved with route, distance, max speed
 • Together pin: members within 40m merge into one stacked-photos pin
 • Pin anywhere: long-press map to save a place, circles on map, tap-to-fly
+• Drive alerts: started/finished/overspeed family pings
+• Stats tab: weekly leaderboard, per-member km/time, recent drives
+• AI recut for Dec 2026 models (2.5 → 3.5/3.8) + dead-model migration
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

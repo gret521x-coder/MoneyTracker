@@ -89,6 +89,18 @@ data class Trip(
     val points: List<TripPoint> = emptyList()
 )
 
+data class DriveEvent(
+    val id: String = "",
+    val uid: String = "",
+    val name: String = "Family",
+    val type: String = "started",
+    val at: Long = 0L,
+    val distanceM: Float = 0f,
+    val durationS: Long = 0L,
+    val maxKmh: Int = 0,
+    val kmh: Int = 0
+)
+
 data class SosAlert(
     val id: String = "",
     val uid: String = "",
@@ -160,6 +172,7 @@ object FamilySync {
     private const val KEY_KNOWN_BUDGET = "known_budget_ids"
     private const val KEY_PENDING = "pending_deletes"
     private const val KEY_LAST_ARR = "last_arrival_at"
+    private const val KEY_LAST_DRIVE = "last_drive_at"
     private const val KEY_LASTH_LAT = "lasth_lat"
     private const val KEY_LASTH_LNG = "lasth_lng"
     private const val KEY_LAST_SOS = "last_sos_at"
@@ -225,6 +238,7 @@ object FamilySync {
     private var placesListener: ListenerRegistration? = null
     private var photosListener: ListenerRegistration? = null
     private var arrivalsListener: ListenerRegistration? = null
+    private var drivesListener: ListenerRegistration? = null
     private var sosListener: ListenerRegistration? = null
     private var batteryListener: ListenerRegistration? = null
     private var billsListener: ListenerRegistration? = null
@@ -1150,6 +1164,108 @@ object FamilySync {
         }.getOrDefault(emptyList())
     }
 
+    // ---------- drive events (started / finished / overspeed) ----------
+
+    private fun driveEventsCol() = familyDoc().collection("driveEvents")
+
+    suspend fun publishDriveEvent(
+        type: String,
+        lat: Double = 0.0,
+        lng: Double = 0.0,
+        distanceM: Float = 0f,
+        durationS: Long = 0L,
+        maxKmh: Int = 0,
+        kmh: Int = 0
+    ) {
+        if (!ready()) return
+        val uid = currentUid() ?: return
+        runCatching {
+            driveEventsCol().add(
+                mapOf(
+                    "uid" to uid,
+                    "name" to ownerName(),
+                    "type" to type,
+                    "at" to System.currentTimeMillis(),
+                    "lat" to lat,
+                    "lng" to lng,
+                    "distanceM" to distanceM,
+                    "durationS" to durationS,
+                    "maxKmh" to maxKmh,
+                    "kmh" to kmh
+                )
+            ).await()
+        }
+    }
+
+    suspend fun getDriveEvents(limit: Int = 20): List<DriveEvent> {
+        if (!configured || _familyId.value == null) return emptyList()
+        return runCatching {
+            val snap = driveEventsCol()
+                .orderBy("at", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(limit.toLong()).get().await()
+            snap.documents.mapNotNull { d ->
+                val data = d.data ?: return@mapNotNull null
+                DriveEvent(
+                    id = d.id,
+                    uid = data["uid"] as? String ?: "",
+                    name = data["name"] as? String ?: "Family",
+                    type = data["type"] as? String ?: "started",
+                    at = (data["at"] as? Number)?.toLong() ?: 0L,
+                    distanceM = (data["distanceM"] as? Number)?.toFloat() ?: 0f,
+                    durationS = (data["durationS"] as? Number)?.toLong() ?: 0L,
+                    maxKmh = (data["maxKmh"] as? Number)?.toInt() ?: 0,
+                    kmh = (data["kmh"] as? Number)?.toInt() ?: 0
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun driveNotificationText(data: Map<String, Any?>): Pair<String, String>? {
+        val name = (data["name"] as? String)?.takeIf { it.isNotBlank() } ?: "Family"
+        return when (data["type"] as? String) {
+            "started" -> "🚗 $name started driving" to "Tap to open the family map."
+            "finished" -> {
+                val dist = (data["distanceM"] as? Number)?.toFloat() ?: 0f
+                val durMin = ((data["durationS"] as? Number)?.toLong() ?: 0L) / 60L
+                val distBit = if (dist < 1000) "${dist.toInt()} m"
+                    else String.format(java.util.Locale.US, "%.1f km", dist / 1000f)
+                "🏁 $name finished a drive" to "$distBit · $durMin min · Tap to see the route."
+            }
+            "overspeed" -> {
+                val kmh = (data["kmh"] as? Number)?.toInt() ?: 0
+                "🏎️ $name hit $kmh km/h!" to "Tap to open the family map."
+            }
+            else -> null
+        }
+    }
+
+    private fun showDriveNotification(title: String, text: String) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    "drives",
+                    "Family drives",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                app, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(app, "drives")
+                .setContentTitle(title)
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(System.currentTimeMillis().toInt(), notification)
+        }
+    }
+
     // ---------- sync engine ----------
 
     fun start() {
@@ -1165,6 +1281,7 @@ object FamilySync {
         placesListener?.remove()
         photosListener?.remove()
         arrivalsListener?.remove()
+        drivesListener?.remove()
         sosListener?.remove()
         batteryListener?.remove()
         billsListener?.remove()
@@ -1324,6 +1441,27 @@ object FamilySync {
                 prefs().edit().putLong(KEY_LAST_ARR, maxAt).apply()
             }
             fresh.take(3).forEach { (name, place, kind) -> showArrivalNotification(name, place, kind) }
+        }
+        drivesListener = driveEventsCol().orderBy("at", Query.Direction.DESCENDING).limit(100)
+            .addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            pruneOldDocs(snap.documents, 7)
+            val lastSeen = prefs().getLong(KEY_LAST_DRIVE, 0L)
+            var maxAt = lastSeen
+            val me = currentUid()
+            val fresh = mutableListOf<Pair<String, String>>()
+            for (d in snap.documents) {
+                val data = d.data ?: continue
+                val at = (data["at"] as? Number)?.toLong() ?: 0L
+                if (at > maxAt) maxAt = at
+                if (lastSeen != 0L && at > lastSeen && (data["uid"] as? String) != me) {
+                    driveNotificationText(data)?.let { fresh.add(it) }
+                }
+            }
+            if (maxAt > lastSeen) {
+                prefs().edit().putLong(KEY_LAST_DRIVE, maxAt).apply()
+            }
+            fresh.take(3).forEach { (title, text) -> showDriveNotification(title, text) }
         }
         sosListener = sosCol().orderBy("at", Query.Direction.DESCENDING).limit(20)
             .addSnapshotListener { snap, _ ->
@@ -1540,6 +1678,7 @@ object FamilySync {
         placesListener?.remove()
         photosListener?.remove()
         arrivalsListener?.remove()
+        drivesListener?.remove()
         sosListener?.remove()
         batteryListener?.remove()
         billsListener?.remove()
@@ -1554,6 +1693,7 @@ object FamilySync {
         placesListener = null
         photosListener = null
         arrivalsListener = null
+        drivesListener = null
         sosListener = null
         batteryListener = null
         billsListener = null
