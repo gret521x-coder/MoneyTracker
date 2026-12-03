@@ -43,7 +43,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -368,16 +367,6 @@ fun MoneyTrackerApp(
                 )
             }
         },
-        floatingActionButton = {
-            if (selectedTab == 1) ExtendedFloatingActionButton(
-                onClick = {
-                    editingTransaction = null
-                    showTransactionDialog = true
-                },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("Add transaction") }
-            )
-        }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -610,7 +599,8 @@ private fun MoneySection(
                 History(
                     state = state,
                     onEdit = onEdit,
-                    onDelete = onDelete
+                    onDelete = onDelete,
+                    onAdd = onAdd
                 )
             } else {
                 BillsPanel(onPay = onPayBill)
@@ -1097,7 +1087,8 @@ private fun CategoryDonut(expenses: Map<String, Long>) {
 private fun History(
     state: MoneyUiState,
     onEdit: (TransactionEntity) -> Unit,
-    onDelete: (TransactionEntity) -> Unit
+    onDelete: (TransactionEntity) -> Unit,
+    onAdd: () -> Unit
 ) {
     var typeFilter by remember { mutableStateOf<String?>(null) }
     var categoryFilter by remember { mutableStateOf<String?>(null) }
@@ -1113,18 +1104,28 @@ private fun History(
             .fillMaxSize()
             .padding(16.dp)
     ) {
-        Text(
-            "Transactions",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
-        )
-        val fOut = filtered.filter { it.type == TYPE_EXPENSE }.sumOf { it.amountCentavos }
-        val fIn = filtered.filter { it.type == TYPE_INCOME }.sumOf { it.amountCentavos }
-        Text(
-            "${filtered.size} items · ${money(fIn)} in · ${money(fOut)} out",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Transactions",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                val fOut = filtered.filter { it.type == TYPE_EXPENSE }.sumOf { it.amountCentavos }
+                val fIn = filtered.filter { it.type == TYPE_INCOME }.sumOf { it.amountCentavos }
+                Text(
+                    "${filtered.size} items · ${money(fIn)} in · ${money(fOut)} out",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Button(onClick = onAdd) {
+                Text("＋ Add")
+            }
+        }
         Spacer(Modifier.height(8.dp))
         FilterMenu(
             selectedType = typeFilter,

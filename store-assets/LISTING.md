@@ -44,7 +44,7 @@ FEATURES
 • AI Budget Buddy: offline insights + Gemini chat (your own free key)
 • Payday-aware insights for salary cutoffs (BPO-friendly)
 • Join fixes: sharing nudge, code hint, membership self-heal
-• Alarm Shield: silently block incoming wake-ups (arms-race approved)
+• Eater of Dreams mode for the dedicated waker tablet (dual-stream max blast + voice shouts)
 • Remote kill-switch: stop your own blast mid-ring, screen auto-closes
 • Modern UI: greeting heroes, balance card, donut chart, floating SOS + zoom
 • Bug-hunt: account-switch family leak plugged, payday hardened
@@ -69,6 +69,7 @@ FEATURES
 • Mockup Money UI: bank-card balance, quick actions, grouped expense list, emoji icons, family bar removed
 • Income entries skip the category picker (auto-saved as Salary)
 • Recurring: salary auto-posts each payday, bills gain an Auto toggle for due-day logging
+• Declutter: floating Add button gone (Transactions has its own ＋ Add), salary back to manual, Alarm Shield removed — no escape
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

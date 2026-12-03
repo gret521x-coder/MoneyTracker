@@ -5,45 +5,17 @@ import com.example.moneytracker.data.FamilyRepository
 import com.example.moneytracker.data.TransactionEntity
 import com.example.moneytracker.sync.FamilySync
 import com.example.moneytracker.ui.TYPE_EXPENSE
-import com.example.moneytracker.ui.TYPE_INCOME
 import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Recurring engine: auto-posts salary each payday + auto-pays bills on due day.
+ * Recurring engine: auto-pays bills with the Auto toggle on their due day.
  * Idempotent: deterministic remoteIds mean two phones (or repeat runs) converge
  * on the same cloud docs instead of duplicating. Safe to call on every launch.
+ * (Salary auto-post was removed in v2.20 — payday income is logged manually.)
  */
 suspend fun postDueRecurring(context: Context, repo: FamilyRepository) {
-    postSalary(context, repo)
     postBills(repo)
-}
-
-private suspend fun postSalary(context: Context, repo: FamilyRepository) {
-    val s = loadPaySettings(context) ?: return
-    if (s.salaryCentavos <= 0) return
-    val today = LocalDate.now()
-    val savedCursor = loadSalaryCursor(context)
-    var cursor = if (savedCursor < 0) today.minusDays(1).toEpochDay() else savedCursor
-    val stop = lastPayday(s, today)
-    var guard = 0
-    var d = nextPayday(s, LocalDate.ofEpochDay(cursor).plusDays(1))
-    while (!d.isAfter(stop) && guard++ < 12) {
-        repo.saveIfAbsent(
-            TransactionEntity(
-                amountCentavos = s.salaryCentavos,
-                type = TYPE_INCOME,
-                category = "Salary",
-                epochDay = d.toEpochDay(),
-                note = "Auto salary · ${formatPayday(d)}",
-                remoteId = "salary_${d.toEpochDay()}",
-                owner = ""
-            )
-        )
-        cursor = d.toEpochDay()
-        saveSalaryCursor(context, cursor)
-        d = nextPayday(s, d.plusDays(1))
-    }
 }
 
 private suspend fun postBills(repo: FamilyRepository) {
