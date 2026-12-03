@@ -49,6 +49,7 @@ FEATURES
 • Modern UI: greeting heroes, balance card, donut chart, floating SOS + zoom
 • Bug-hunt: account-switch family leak plugged, payday hardened
 • Stay-alive: tracker auto-resumes on launch + reboot, name repair
+• Live presence: fresh pins/chips show a Live pill instead of "…"
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
