@@ -209,8 +209,8 @@ private fun circlePinBitmap(context: Context, bmp: Bitmap): Bitmap {
 private fun circlePinDrawable(context: Context, bmp: Bitmap): Drawable =
     BitmapDrawable(context.resources, circlePinBitmap(context, bmp))
 
-/** Pill text for the live activity badge (empty = unknown activity, no pill). */
-private fun badgeLabel(activity: String, kmh: Int): String {
+/** Pill text for the live activity badge (fresh but unknown = Live pill, else none). */
+private fun badgeLabel(activity: String, kmh: Int, fresh: Boolean): String {
     val speed = if (kmh >= 0) " $kmh km/h" else ""
     return when (activity) {
         "driving" -> "\uD83D\uDE97$speed"
@@ -218,7 +218,7 @@ private fun badgeLabel(activity: String, kmh: Int): String {
         "running" -> "\uD83C\uDFC3$speed"
         "cycling" -> "\uD83D\uDEB4$speed"
         "still" -> "\uD83E\uDDCD Still"
-        else -> ""
+        else -> if (fresh) "Live" else ""
     }
 }
 
@@ -243,11 +243,12 @@ private fun activityBadgeDrawable(
     context: Context,
     photo: Bitmap?,
     activity: String,
-    kmh: Int
+    kmh: Int,
+    fresh: Boolean
 ): Drawable {
     val density = context.resources.displayMetrics.density
     val pinSize = (56 * density).toInt().coerceAtLeast(1)
-    val label = badgeLabel(activity, kmh)
+    val label = badgeLabel(activity, kmh, fresh)
     if (label.isBlank()) {
         if (photo != null) return circlePinDrawable(context, photo)
         return BitmapDrawable(context.resources, dotPinBitmap(context, pinSize))
@@ -338,11 +339,12 @@ fun FamilyMap(
     fun badgePin(uid: String, loc: MemberLocation): Drawable? {
         val bmp = photos[uid]
         val kmh = if (loc.speedMps >= 0) (loc.speedMps * 3.6f).roundToInt() else -1
-        val key = loc.activity + "|" + kmh + "|" + (bmp?.let { System.identityHashCode(it) } ?: 0)
+        val fresh = System.currentTimeMillis() - loc.updatedAt < 60_000L
+        val key = loc.activity + "|" + kmh + "|" + fresh + "|" + (bmp?.let { System.identityHashCode(it) } ?: 0)
         val cached = pinDrawables[uid]
         if (cached != null && cached.first == key) return cached.second
         return runCatching {
-            activityBadgeDrawable(context, bmp, loc.activity, kmh)
+            activityBadgeDrawable(context, bmp, loc.activity, kmh, fresh)
                 .also { pinDrawables[uid] = key to it }
         }.getOrNull()
     }
@@ -588,6 +590,7 @@ fun FamilyMap(
                             photo = photos[uid],
                             activity = loc.activity,
                             speedMps = loc.speedMps,
+                            updatedAt = loc.updatedAt,
                             onTap = {
                                 val map = mapRef ?: return@MemberStripChip
                                 map.post {
@@ -762,15 +765,17 @@ private fun MemberStripChip(
     photo: Bitmap?,
     activity: String,
     speedMps: Float,
+    updatedAt: Long,
     onTap: () -> Unit
 ) {
     val kmh = stripKmh(speedMps)
+    val fresh = System.currentTimeMillis() - updatedAt < 60_000L
     val sub = when {
         activity == "still" -> "🧍 Still"
         activity.isNotBlank() && kmh >= 0 ->
             activityEmoji(activity).trim() + " $kmh km/h"
         activity.isNotBlank() -> activityEmoji(activity) + activityLabel(activity)
-        else -> "\u2026"
+        else -> if (fresh) "🟢 Live" else "\u2026"
     }
     Surface(
         shape = RoundedCornerShape(16.dp),
