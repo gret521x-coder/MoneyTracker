@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +51,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.core.content.ContextCompat
+import com.example.moneytracker.ai.clearApiKey
+import com.example.moneytracker.ai.getApiKey
+import com.example.moneytracker.ai.saveApiKey
+import com.example.moneytracker.ai.saveModel
 import com.example.moneytracker.sync.FamilySync
 import java.io.ByteArrayOutputStream
 
@@ -69,6 +74,9 @@ fun AccountDialog(
     val photos by FamilySync.photos.collectAsState()
     val sharing by FamilySync.sharingEnabled.collectAsState()
     var eater by remember { mutableStateOf(FamilySync.isEaterOn()) }
+    var keySaved by remember { mutableStateOf(getApiKey(context).isNotBlank()) }
+    var keyTail by remember { mutableStateOf(getApiKey(context).takeLast(4)) }
+    var showKeyDialog by remember { mutableStateOf(false) }
     val myPhotoBmp = remember(photos) {
         runCatching {
             val uid = user?.uid ?: return@runCatching null
@@ -279,6 +287,30 @@ fun AccountDialog(
                     )
                 }
                 Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("AI Buddy key", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (keySaved) "Key saved (••••$keyTail) — chat unlocked."
+                            else "No key — AI chat is locked.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (keySaved) {
+                        TextButton(onClick = { showKeyDialog = true }) { Text("Change") }
+                        TextButton(
+                            onClick = {
+                                clearApiKey(context)
+                                keySaved = false
+                                keyTail = ""
+                            }
+                        ) { Text("Remove") }
+                    } else {
+                        Button(onClick = { showKeyDialog = true }) { Text("Add key") }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
                 Text("Backup", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -324,4 +356,17 @@ fun AccountDialog(
             }
         }
     )
+
+    if (showKeyDialog) {
+        KeyDialog(
+            onDismiss = { showKeyDialog = false },
+            onSave = { key, model ->
+                saveApiKey(context, key)
+                saveModel(context, model)
+                keySaved = true
+                keyTail = key.trim().takeLast(4)
+                showKeyDialog = false
+            }
+        )
+    }
 }
