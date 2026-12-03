@@ -798,7 +798,7 @@ private fun MemberRow(
                     Spacer(Modifier.height(2.dp))
                     val live = System.currentTimeMillis() - location.updatedAt < 60_000L
                     val speedKmh = if (location.speedMps >= 0) (location.speedMps * 3.6f).roundToInt() else -1
-                    val speedBit = if (speedKmh >= 0 && location.activity != "still") {
+                    val speedBit = if (speedKmh >= 0 && (live || location.activity != "still")) {
                         " · $speedKmh km/h"
                     } else ""
                     val statusLine = if (live) {

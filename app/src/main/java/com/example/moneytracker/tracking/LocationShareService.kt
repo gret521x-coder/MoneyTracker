@@ -32,8 +32,10 @@ import kotlinx.coroutines.launch
  * flowing when the app is in the background.
  *
  * Two tracking profiles, switched automatically by motion state:
- * - ECO (still): every 2 min / 50 m, balanced power.
- * - LIVE (driving/walking/…): every ~15 s / 10 m, high accuracy.
+ * - ECO (still): every 1 min / 25 m, balanced power.
+ * - LIVE (driving/walking/…): every ~5 s, high accuracy, NO displacement
+ *   gate so red lights still report (speed ~0 + fresh timestamp = stopped).
+ * An active trip pins LIVE until it ends — stopping never drops to ECO.
  * GPS speed/activity fallback keeps motion + Driving visible when activity
  * recognition is silent (denied / slow / dead).
  */
@@ -105,7 +107,11 @@ class LocationShareService : Service() {
                     }
                 } else null
                 val svc = this@LocationShareService
-                if (speed >= 0 && speed * 3.6f >= 8) {
+                if (TripEngine.isActive()) {
+                    // Mid-trip: pin LIVE even at red lights — speed ~0 must
+                    // never drop to ECO, or the pin freezes when watched.
+                    FamilySync.setMoving(svc, true)
+                } else if (speed >= 0 && speed * 3.6f >= 8) {
                     // Fast GPS movement always deserves LIVE tracking.
                     FamilySync.setMoving(svc, true)
                 } else if (inferred != null) {
@@ -266,17 +272,17 @@ class LocationShareService : Service() {
                 .removeLocationUpdates(callback)
         }
         val request = if (movingProfile) {
-            LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 15_000L)
-                .setMinUpdateIntervalMillis(10_000L)
-                .setMinUpdateDistanceMeters(10f)
-                .setMaxUpdateDelayMillis(30_000L)
+            LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L)
+                .setMinUpdateIntervalMillis(3_000L)
+                .setMinUpdateDistanceMeters(0f)
+                .setMaxUpdateDelayMillis(10_000L)
                 .build()
         } else {
             LocationRequest.Builder(
                 Priority.PRIORITY_BALANCED_POWER_ACCURACY,
-                2 * 60 * 1000L
-            ).setMinUpdateDistanceMeters(50f)
-                .setMaxUpdateDelayMillis(5 * 60 * 1000L)
+                60 * 1000L
+            ).setMinUpdateDistanceMeters(25f)
+                .setMaxUpdateDelayMillis(2 * 60 * 1000L)
                 .build()
         }
         try {
