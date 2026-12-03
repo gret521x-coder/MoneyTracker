@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,6 +58,8 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -152,13 +156,55 @@ fun MoneyTrackerApp(
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var downloadStartedFor by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    suspend fun checkUpdates() {
+    // Silent-update: fire the system installer exactly once per version, right
+    // when the background download lands. If the user backs out, the top-bar
+    // icon stays badged and re-opens the installer on tap.
+    fun autoLaunchInstaller(version: String, apk: File) {
+        if (UpdateChecker.wasInstallPrompted(context, version)) return
+        UpdateChecker.markInstallPrompted(context, version)
+        showUpdateDialog = false
+        scope.launch {
+            snackbarHostState.showSnackbar("Update $version downloaded \u2014 opening installer\u2026")
+        }
+        UpdateChecker.installApk(context, apk)
+    }
+
+    suspend fun startDownload(info: UpdateInfo) {
+        // Reuse a previous download if the APK is already cached.
+        UpdateChecker.cachedApk(context, info.versionName)?.let { apk ->
+            downloadedApk = apk
+            downloadProgress = 1f
+            autoLaunchInstaller(info.versionName, apk)
+            return
+        }
+        downloading = true
+        updateError = null
+        try {
+            val apk = UpdateChecker.downloadApk(context, info) { progress ->
+                downloadProgress = progress
+            }
+            downloadedApk = apk
+            autoLaunchInstaller(info.versionName, apk)
+        } catch (e: Exception) {
+            updateError = e.message ?: "Download failed."
+        } finally {
+            downloading = false
+        }
+    }
+
+    suspend fun checkUpdates(autoDownload: Boolean = false) {
         checkingUpdate = true
         updateError = null
         try {
             updateInfo = UpdateChecker.checkForUpdate()
-            if (updateInfo != null) showUpdateDialog = true
+            val info = updateInfo
+            if (info != null && autoDownload && downloadStartedFor != info.versionName) {
+                downloadStartedFor = info.versionName
+                startDownload(info)
+            }
         } catch (e: Exception) {
             updateError = e.message ?: "Could not check for updates."
         } finally {
@@ -168,11 +214,12 @@ fun MoneyTrackerApp(
 
     if (BuildConfig.SELF_UPDATE_ENABLED) {
         LaunchedEffect(Unit) {
-            checkUpdates()
+            checkUpdates(autoDownload = true)
         }
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -251,14 +298,31 @@ fun MoneyTrackerApp(
                         Icon(Icons.Filled.AccountCircle, contentDescription = "Account & family")
                     }
                     if (BuildConfig.SELF_UPDATE_ENABLED) {
-                        if (checkingUpdate) {
+                        if (checkingUpdate || downloading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp
                             )
                         } else {
-                            IconButton(onClick = { scope.launch { checkUpdates() } }) {
-                                Icon(Icons.Filled.SystemUpdate, contentDescription = "Check for updates")
+                            IconButton(onClick = {
+                                if (updateInfo != null || downloadedApk != null || updateError != null) {
+                                    showUpdateDialog = true
+                                } else {
+                                    scope.launch {
+                                        checkUpdates(autoDownload = true)
+                                        if (updateInfo == null && updateError == null) {
+                                            snackbarHostState.showSnackbar("You're up to date ✓")
+                                        } else {
+                                            showUpdateDialog = true
+                                        }
+                                    }
+                                }
+                            }) {
+                                BadgedBox(
+                                    badge = { if (downloadedApk != null) Badge() }
+                                ) {
+                                    Icon(Icons.Filled.SystemUpdate, contentDescription = "Updates")
+                                }
                             }
                         }
                     }
@@ -395,25 +459,31 @@ fun MoneyTrackerApp(
         )
     }
 
-    if (showUpdateDialog && updateInfo != null) {
-        val info = updateInfo!!
+    if (showUpdateDialog && (updateInfo != null || updateError != null)) {
+        val info = updateInfo
         AlertDialog(
             onDismissRequest = { showUpdateDialog = false },
-            title = { Text("Update available") },
+            title = { Text(if (downloadedApk != null) "Update ready to install" else "Update available") },
             text = {
                 Column {
-                    Text("Version ${BuildConfig.VERSION_NAME} → ${info.versionName}")
-                    if (info.publishedAt.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            info.publishedAt,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (info.releaseNotes.isNotBlank()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(info.releaseNotes)
+                    if (info != null) {
+                        Text("Version ${BuildConfig.VERSION_NAME} → ${info.versionName}")
+                        if (info.publishedAt.isNotBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                info.publishedAt,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (info.releaseNotes.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(info.releaseNotes)
+                        }
+                        if (downloadedApk != null) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Downloaded ✓ \u2014 tap Install to finish.")
+                        }
                     }
                     if (downloading) {
                         Spacer(Modifier.height(16.dp))
@@ -434,34 +504,28 @@ fun MoneyTrackerApp(
                 }
             },
             confirmButton = {
-                if (downloadedApk != null) {
+                val apk = downloadedApk
+                if (apk != null) {
                     Button(
-                        onClick = {
-                            UpdateChecker.installApk(context, downloadedApk!!)
-                        }
+                        onClick = { UpdateChecker.installApk(context, apk) }
                     ) {
                         Text("Install")
                     }
-                } else {
+                } else if (info != null && !downloading) {
                     Button(
-                        enabled = !downloading,
-                        onClick = {
-                            scope.launch {
-                                downloading = true
-                                updateError = null
-                                try {
-                                    downloadedApk = UpdateChecker.downloadApk(context, info) { progress ->
-                                        downloadProgress = progress
-                                    }
-                                } catch (e: Exception) {
-                                    updateError = e.message ?: "Download failed."
-                                } finally {
-                                    downloading = false
-                                }
-                            }
-                        }
+                        onClick = { scope.launch { startDownload(info) } }
                     ) {
-                        Text("Download")
+                        Text(if (updateError != null) "Retry" else "Download")
+                    }
+                } else if (info == null) {
+                    Button(
+                        onClick = { scope.launch { checkUpdates(autoDownload = true) } }
+                    ) {
+                        Text("Retry")
+                    }
+                } else {
+                    Button(enabled = false, onClick = {}) {
+                        Text("Downloading…")
                     }
                 }
             },

@@ -53,6 +53,7 @@ FEATURES
 • Single-pin: drifty raw-GPS dot hides when your live pin is up
 • Relentless waker: zero-silence crazy wail + rapid beeps, seamless loops
 • Decluttered map: greeting + member strip removed
+• Silent updater: auto-downloads in background, opens installer itself — one tap
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
