@@ -207,6 +207,7 @@ object FamilySync {
     private var alarmsListener: ListenerRegistration? = null
     private var firstTxSnapshot = true
     private var firstBudgetSnapshot = true
+    private var membershipRepaired = false
 
     @Synchronized
     fun init(application: Application) {
@@ -941,6 +942,7 @@ object FamilySync {
         setStatus("Syncing…")
         firstTxSnapshot = true
         firstBudgetSnapshot = true
+        membershipRepaired = false
         txListener?.remove()
         budgetListener?.remove()
         familyListener?.remove()
@@ -1025,6 +1027,24 @@ object FamilySync {
                 ?.toMap() ?: emptyMap()
             _memberUids.value = members
             _memberNames.value = names
+            // Self-heal: if I have this family saved but my uid slipped out of
+            // the members array (killed mid-join, failed write), re-add me once.
+            if (!membershipRepaired) {
+                membershipRepaired = true
+                val me = currentUid()
+                if (me != null && !members.contains(me)) {
+                    scope.launch {
+                        runCatching {
+                            familyDoc().update(
+                                mapOf(
+                                    "members" to FieldValue.arrayUnion(me),
+                                    "memberNames.$me" to ownerName()
+                                )
+                            ).await()
+                        }
+                    }
+                }
+            }
         }
         locationsListener = locationsCol().addSnapshotListener { snap, _ ->
             if (snap == null) return@addSnapshotListener

@@ -1,6 +1,10 @@
 package com.example.moneytracker.ui
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,6 +13,8 @@ import android.location.Location
 import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -58,6 +64,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import com.example.moneytracker.sync.Checkin
 import com.example.moneytracker.sync.FamilySync
@@ -92,6 +99,7 @@ fun FamilyScreen(session: SessionViewModel) {
     val checkins by FamilySync.checkins.collectAsState()
     val events by FamilySync.events.collectAsState()
     val polls by FamilySync.polls.collectAsState()
+    val sharing by FamilySync.sharingEnabled.collectAsState()
     var dayTrails by remember { mutableStateOf<Map<String, List<GeoPoint>>>(emptyMap()) }
     val scope = rememberCoroutineScope()
     var showSosConfirm by remember { mutableStateOf(false) }
@@ -101,6 +109,37 @@ fun FamilyScreen(session: SessionViewModel) {
     var wakeBusy by remember { mutableStateOf(false) }
     var myLatLng by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places, 3 Events, 4 Polls
+
+    fun hasLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            FamilySync.setSharing(context, true)
+            Toast.makeText(context, "Location sharing on ✓", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Location permission needed to share", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // One-shot join/create confirmation.
+    val notice by session.notice.collectAsState()
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            Toast.makeText(context, notice!!, Toast.LENGTH_LONG).show()
+            session.clearNotice()
+        }
+    }
 
     // Tap a member card (or history row) to center the map on them.
     var focusUid by remember { mutableStateOf<String?>(null) }
@@ -187,6 +226,70 @@ fun FamilyScreen(session: SessionViewModel) {
                     }
                 }
             )
+        }
+        if (!sharing) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "📍 You're invisible — family can't see you on the map",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            if (hasLocationPermission()) {
+                                FamilySync.setSharing(context, true)
+                                Toast.makeText(context, "Location sharing on ✓", Toast.LENGTH_SHORT).show()
+                            } else {
+                                permissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            }
+                        }
+                    ) {
+                        Text("Enable")
+                    }
+                }
+            }
+        }
+        val code = familyId
+        if (memberUids.size <= 1 && code != null) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "👥 Only you here — code: $code",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Family code", code))
+                            Toast.makeText(context, "Code copied — send it to family", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Text("Copy")
+                    }
+                }
+            }
         }
         Card(
             modifier = Modifier
