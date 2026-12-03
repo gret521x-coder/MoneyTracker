@@ -4,6 +4,9 @@ import android.content.Context
 import com.example.moneytracker.ui.MoneyUiState
 import com.example.moneytracker.ui.TYPE_EXPENSE
 import com.example.moneytracker.ui.money
+import com.example.moneytracker.money.PaydayStatus
+import com.example.moneytracker.money.formatPayday
+import com.example.moneytracker.money.spentSinceCutoff
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -54,7 +57,7 @@ fun saveModel(context: Context, model: String) {
 
 data class Insight(val emoji: String, val title: String, val body: String)
 
-fun computeInsights(state: MoneyUiState): List<Insight> {
+fun computeInsights(state: MoneyUiState, payday: PaydayStatus? = null): List<Insight> {
     val out = mutableListOf<Insight>()
     val monthTx = state.monthlyTransactions.filter { it.type == TYPE_EXPENSE }
     if (monthTx.isEmpty()) {
@@ -84,6 +87,23 @@ fun computeInsights(state: MoneyUiState): List<Insight> {
             }
             else ->
                 out += Insight("📊", "Month closed at $pct%", "${money(state.expenses)} of ${money(budget)} spent.")
+        }
+    }
+
+    // Payday countdown (cutoff thinking for salaried folks).
+    if (payday != null) {
+        val spent = spentSinceCutoff(state.allTransactions, payday.last)
+        val daysSince = (today.toEpochDay() - payday.last.toEpochDay()).coerceAtLeast(0)
+        val pace = if (daysSince > 0) spent / daysSince else spent
+        if (payday.daysUntil == 0) {
+            out += Insight("🎉", "Payday today!", "New cutoff starts. You spent ${money(spent)} since ${formatPayday(payday.last)}.")
+        } else {
+            val extra = if (budget != null && budget > 0) {
+                val remaining = (budget - state.expenses).coerceAtLeast(0)
+                " ${money(remaining)} left in the budget — ${money(remaining / payday.daysUntil)}/day until payday."
+            } else ""
+            out += Insight("💰", "Payday ${formatPayday(payday.next)} — ${payday.daysUntil} days to go",
+                "Spent ${money(spent)} since cutoff (${money(pace)}/day).$extra")
         }
     }
 
@@ -136,11 +156,15 @@ fun computeInsights(state: MoneyUiState): List<Insight> {
 // ---------- Gemini chat ----------
 
 /** Compact spending digest sent with each question (keeps token use tiny). */
-fun buildDigest(state: MoneyUiState): String {
+fun buildDigest(state: MoneyUiState, payday: PaydayStatus? = null): String {
     val monthName = state.month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US))
     val sb = StringBuilder()
     sb.append("Month: $monthName. Income ${money(state.income)}, expenses ${money(state.expenses)}. ")
     state.budget?.let { sb.append("Budget limit ${money(it)}. ") }
+    payday?.let {
+        sb.append("Next payday ${formatPayday(it.next)} (${it.daysUntil} days). ")
+        sb.append("Spent since cutoff ${money(spentSinceCutoff(state.allTransactions, it.last))}. ")
+    }
     if (state.categoryExpenses.isNotEmpty()) {
         sb.append("By category: ")
         sb.append(state.categoryExpenses.entries.sortedByDescending { it.value }.take(8)

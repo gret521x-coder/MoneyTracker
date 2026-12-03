@@ -82,6 +82,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.data.TransactionEntity
+import com.example.moneytracker.money.PaydayStatus
+import com.example.moneytracker.money.clearPaySettings
+import com.example.moneytracker.money.currentPaydayStatus
+import com.example.moneytracker.money.formatPayday
+import com.example.moneytracker.money.loadPaySettings
+import com.example.moneytracker.money.savePaySettings
+import com.example.moneytracker.money.spentSinceCutoff
 import com.example.moneytracker.sync.Bill
 import com.example.moneytracker.sync.FamilySync
 import com.example.moneytracker.ui.theme.AppTheme
@@ -126,11 +133,15 @@ fun MoneyTrackerApp(
     var showTransactionDialog by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
+    var showPaydayDialog by remember { mutableStateOf(false) }
+    var paydayTick by remember { mutableIntStateOf(0) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var themeMenuExpanded by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val paydaySettings = remember(paydayTick) { loadPaySettings(context) }
+    val payday = remember(paydayTick) { currentPaydayStatus(context) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
@@ -298,6 +309,8 @@ fun MoneyTrackerApp(
                         state = state,
                         onShiftMonth = viewModel::shiftMonth,
                         onSetBudget = { showBudgetDialog = true },
+                        payday = payday,
+                        onSetPayday = { showPaydayDialog = true },
                         onEdit = {
                             editingTransaction = it
                             showTransactionDialog = true
@@ -339,6 +352,23 @@ fun MoneyTrackerApp(
                     viewModel.delete(transaction)
                     showTransactionDialog = false
                 }
+            }
+        )
+    }
+
+    if (showPaydayDialog) {
+        PaydayDialog(
+            current = paydaySettings,
+            onDismiss = { showPaydayDialog = false },
+            onSave = {
+                savePaySettings(context, it)
+                paydayTick++
+                showPaydayDialog = false
+            },
+            onClear = {
+                clearPaySettings(context)
+                paydayTick++
+                showPaydayDialog = false
             }
         )
     }
@@ -530,6 +560,8 @@ private fun MoneySection(
     state: MoneyUiState,
     onShiftMonth: (Long) -> Unit,
     onSetBudget: () -> Unit,
+    payday: PaydayStatus?,
+    onSetPayday: () -> Unit,
     onEdit: (TransactionEntity) -> Unit,
     onDelete: (TransactionEntity) -> Unit,
     onPayBill: (Bill) -> Unit
@@ -561,7 +593,9 @@ private fun MoneySection(
                 Dashboard(
                     state = state,
                     onShiftMonth = onShiftMonth,
-                    onSetBudget = onSetBudget
+                    onSetBudget = onSetBudget,
+                    payday = payday,
+                    onSetPayday = onSetPayday
                 )
             } else if (moneySubTab == 1) {
                 History(
@@ -580,7 +614,9 @@ private fun MoneySection(
 private fun Dashboard(
     state: MoneyUiState,
     onShiftMonth: (Long) -> Unit,
-    onSetBudget: () -> Unit
+    onSetBudget: () -> Unit,
+    payday: PaydayStatus?,
+    onSetPayday: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -647,6 +683,31 @@ private fun Dashboard(
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(onClick = onSetBudget) {
                         Text("Set limit")
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Payday", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    if (payday == null) {
+                        Text("Tell me your salary schedule and insights get smarter.")
+                    } else {
+                        val spent = spentSinceCutoff(state.allTransactions, payday.last)
+                        Text(
+                            if (payday.daysUntil == 0) "🎉 Payday today (${payday.label})!"
+                            else "💰 ${formatPayday(payday.next)} · ${payday.daysUntil} days to go",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text("Spent since ${formatPayday(payday.last)}: ${money(spent)}")
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = onSetPayday) {
+                        Text(if (payday == null) "Set payday" else "Edit payday")
                     }
                 }
             }
