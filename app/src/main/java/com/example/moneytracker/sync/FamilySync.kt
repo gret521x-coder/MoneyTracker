@@ -1,9 +1,14 @@
 package com.example.moneytracker.sync
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.location.Location
+import androidx.core.app.NotificationCompat
+import com.example.moneytracker.MainActivity
 import com.example.moneytracker.data.BudgetEntity
 import com.example.moneytracker.data.MoneyDatabase
 import com.example.moneytracker.data.MoneyDao
@@ -37,6 +42,22 @@ data class MemberLocation(
     val battery: Int = -1
 )
 
+data class Place(
+    val id: String = "",
+    val name: String = "",
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+    val radius: Int = 200
+)
+
+data class HistoryPoint(
+    val at: Long = 0L,
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+    val activity: String = "",
+    val battery: Int = -1
+)
+
 /**
  * Family cloud sync backed by Firebase (Auth + Firestore).
  *
@@ -52,6 +73,9 @@ object FamilySync {
     private const val KEY_KNOWN_TX = "known_tx_ids"
     private const val KEY_KNOWN_BUDGET = "known_budget_ids"
     private const val KEY_PENDING = "pending_deletes"
+    private const val KEY_LAST_ARR = "last_arrival_at"
+    private const val KEY_LASTH_LAT = "lasth_lat"
+    private const val KEY_LASTH_LNG = "lasth_lng"
 
     private lateinit var app: Application
     private lateinit var dao: MoneyDao
@@ -78,10 +102,19 @@ object FamilySync {
     private val _memberLocations = MutableStateFlow<Map<String, MemberLocation>>(emptyMap())
     val memberLocations: StateFlow<Map<String, MemberLocation>> = _memberLocations.asStateFlow()
 
+    private val _places = MutableStateFlow<List<Place>>(emptyList())
+    val places: StateFlow<List<Place>> = _places.asStateFlow()
+
+    private val _photos = MutableStateFlow<Map<String, String>>(emptyMap())
+    val photos: StateFlow<Map<String, String>> = _photos.asStateFlow()
+
     private var txListener: ListenerRegistration? = null
     private var budgetListener: ListenerRegistration? = null
     private var familyListener: ListenerRegistration? = null
     private var locationsListener: ListenerRegistration? = null
+    private var placesListener: ListenerRegistration? = null
+    private var photosListener: ListenerRegistration? = null
+    private var arrivalsListener: ListenerRegistration? = null
     private var firstTxSnapshot = true
     private var firstBudgetSnapshot = true
 
@@ -120,6 +153,12 @@ object FamilySync {
     private fun budgetCol() = familyDoc().collection("budgets")
 
     private fun locationsCol() = familyDoc().collection("locations")
+
+    private fun placesCol() = familyDoc().collection("places")
+
+    private fun photosCol() = familyDoc().collection("memberPhotos")
+
+    private fun arrivalsCol() = familyDoc().collection("arrivals")
 
     private fun ready(): Boolean {
         if (!configured) return false
@@ -249,6 +288,8 @@ object FamilySync {
         bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
     }.getOrNull()?.takeIf { it in 0..100 } ?: -1
 
+    private var lastActivityName = ""
+
     suspend fun publishLocation(lat: Double, lng: Double, battery: Int = -1) {
         if (!ready()) return
         val uid = currentUid() ?: return
@@ -264,11 +305,39 @@ object FamilySync {
                 SetOptions.merge()
             ).await()
         }
+        writeHistoryPoint(uid, lat, lng, battery)
+    }
+
+    /** Breadcrumb history: stored only when moved 75m+ since the last point. */
+    private suspend fun writeHistoryPoint(uid: String, lat: Double, lng: Double, battery: Int) {
+        runCatching {
+            val p = prefs()
+            val plat = p.getFloat(KEY_LASTH_LAT, Float.NaN)
+            val plng = p.getFloat(KEY_LASTH_LNG, Float.NaN)
+            var moved = plat.isNaN() || plng.isNaN()
+            if (!moved) {
+                val r = FloatArray(1)
+                Location.distanceBetween(plat.toDouble(), plng.toDouble(), lat, lng, r)
+                moved = r[0] > 75f
+            }
+            if (!moved) return
+            locationsCol().document(uid).collection("history").add(
+                mapOf(
+                    "lat" to lat,
+                    "lng" to lng,
+                    "activity" to lastActivityName,
+                    "battery" to battery,
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+            p.edit().putFloat(KEY_LASTH_LAT, lat.toFloat()).putFloat(KEY_LASTH_LNG, lng.toFloat()).apply()
+        }
     }
 
     suspend fun publishActivity(activity: String, battery: Int = -1) {
         if (!ready()) return
         val uid = currentUid() ?: return
+        lastActivityName = activity
         runCatching {
             locationsCol().document(uid).set(
                 mapOf(
@@ -279,6 +348,114 @@ object FamilySync {
                 SetOptions.merge()
             ).await()
         }
+    }
+
+    // ---------- saved places ----------
+
+    suspend fun addPlace(name: String, lat: Double, lng: Double, radius: Int) {
+        if (!ready()) return
+        runCatching {
+            placesCol().add(
+                mapOf(
+                    "name" to name,
+                    "lat" to lat,
+                    "lng" to lng,
+                    "radius" to radius,
+                    "by" to ownerName(),
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+        }
+    }
+
+    suspend fun deletePlace(id: String) {
+        if (!ready()) return
+        runCatching { placesCol().document(id).delete().await() }
+    }
+
+    // ---------- arrival alerts ----------
+
+    suspend fun publishArrival(placeId: String, place: String) {
+        if (!ready()) return
+        val uid = currentUid() ?: return
+        runCatching {
+            arrivalsCol().add(
+                mapOf(
+                    "uid" to uid,
+                    "name" to ownerName(),
+                    "placeId" to placeId,
+                    "place" to place,
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+        }
+    }
+
+    private fun showArrivalNotification(name: String, place: String) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    "arrivals",
+                    "Family arrivals",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                app, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(app, "arrivals")
+                .setContentTitle("\uD83D\uDCCD $name arrived at $place")
+                .setContentText("Tap to open the family map.")
+                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(System.currentTimeMillis().toInt(), notification)
+        }
+    }
+
+    // ---------- profile photos ----------
+
+    suspend fun setMyPhoto(base64: String) {
+        if (!ready()) return
+        val uid = currentUid() ?: return
+        runCatching {
+            photosCol().document(uid).set(mapOf("photo" to base64)).await()
+        }
+    }
+
+    // ---------- history ----------
+
+    suspend fun getHistory(uid: String): List<HistoryPoint> {
+        if (!configured || _familyId.value == null) return emptyList()
+        return runCatching {
+            val snap = locationsCol().document(uid).collection("history")
+                .orderBy("at", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(100).get().await()
+            val cutoff = System.currentTimeMillis() - 7 * 24 * 3600_000L
+            val stale = snap.documents.filter {
+                ((it.data?.get("at") as? Number)?.toLong() ?: 0L) < cutoff
+            }
+            if (stale.isNotEmpty()) {
+                val batch = Firebase.firestore.batch()
+                stale.take(50).forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+            snap.documents.mapNotNull { d ->
+                val data = d.data ?: return@mapNotNull null
+                HistoryPoint(
+                    at = (data["at"] as? Number)?.toLong() ?: 0L,
+                    lat = (data["lat"] as? Number)?.toDouble() ?: 0.0,
+                    lng = (data["lng"] as? Number)?.toDouble() ?: 0.0,
+                    activity = data["activity"] as? String ?: "",
+                    battery = (data["battery"] as? Number)?.toInt() ?: -1
+                )
+            }
+        }.getOrDefault(emptyList())
     }
 
     // ---------- sync engine ----------
@@ -292,6 +469,9 @@ object FamilySync {
         budgetListener?.remove()
         familyListener?.remove()
         locationsListener?.remove()
+        placesListener?.remove()
+        photosListener?.remove()
+        arrivalsListener?.remove()
         txListener = txCol().addSnapshotListener { snap, err ->
             if (err != null) {
                 setStatus("Waiting for internet…")
@@ -378,6 +558,48 @@ object FamilySync {
                 )
             }
         }
+        placesListener = placesCol().addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            _places.value = snap.documents.mapNotNull { d ->
+                val data = d.data ?: return@mapNotNull null
+                Place(
+                    id = d.id,
+                    name = data["name"] as? String ?: "",
+                    lat = (data["lat"] as? Number)?.toDouble() ?: 0.0,
+                    lng = (data["lng"] as? Number)?.toDouble() ?: 0.0,
+                    radius = (data["radius"] as? Number)?.toInt() ?: 200
+                )
+            }
+        }
+        photosListener = photosCol().addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            _photos.value = snap.documents.mapNotNull { d ->
+                val b64 = d.data?.get("photo") as? String
+                if (b64.isNullOrEmpty()) null else d.id to b64
+            }.toMap()
+        }
+        arrivalsListener = arrivalsCol().addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            val lastSeen = prefs().getLong(KEY_LAST_ARR, 0L)
+            var maxAt = lastSeen
+            val me = currentUid()
+            val fresh = mutableListOf<Pair<String, String>>()
+            for (d in snap.documents) {
+                val data = d.data ?: continue
+                val at = (data["at"] as? Number)?.toLong() ?: 0L
+                if (at > maxAt) maxAt = at
+                if (lastSeen != 0L && at > lastSeen && (data["uid"] as? String) != me) {
+                    fresh.add(
+                        (data["name"] as? String ?: "Family") to
+                            (data["place"] as? String ?: "a place")
+                    )
+                }
+            }
+            if (maxAt > lastSeen) {
+                prefs().edit().putLong(KEY_LAST_ARR, maxAt).apply()
+            }
+            fresh.take(3).forEach { (name, place) -> showArrivalNotification(name, place) }
+        }
     }
 
     fun stop() {
@@ -385,10 +607,16 @@ object FamilySync {
         budgetListener?.remove()
         familyListener?.remove()
         locationsListener?.remove()
+        placesListener?.remove()
+        photosListener?.remove()
+        arrivalsListener?.remove()
         txListener = null
         budgetListener = null
         familyListener = null
         locationsListener = null
+        placesListener = null
+        photosListener = null
+        arrivalsListener = null
     }
 
     // ----- transactions -----

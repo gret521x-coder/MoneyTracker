@@ -2,6 +2,13 @@ package com.example.moneytracker.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.view.animation.LinearInterpolator
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -168,6 +175,22 @@ private val trailColors = listOf(
 private fun trailColorFor(uid: String): Int =
     trailColors[(uid.hashCode() and Int.MAX_VALUE) % trailColors.size]
 
+/** Circular white-bordered pin drawable from a square photo bitmap. */
+private fun circlePinDrawable(context: Context, bmp: Bitmap): Drawable {
+    val density = context.resources.displayMetrics.density
+    val size = (56 * density).toInt().coerceAtLeast(1)
+    val border = 3 * density
+    val scaled = Bitmap.createScaledBitmap(bmp, size, size, true)
+    val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+    paint.shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    canvas.drawCircle(size / 2f, size / 2f, size / 2f - border, paint)
+    return BitmapDrawable(context.resources, out)
+}
+
 /**
  * Interactive family map (free basemaps — no API key).
  * Shows every sharing member as a tappable pin, with smooth live movement
@@ -182,6 +205,7 @@ fun FamilyMap(
     names: Map<String, String>,
     focus: MemberLocation?,
     focusSeq: Int,
+    photos: Map<String, Bitmap> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -204,6 +228,7 @@ fun FamilyMap(
     val trails = remember { mutableMapOf<String, MutableList<GeoPoint>>() }
     val shownPos = remember { mutableMapOf<String, GeoPoint>() }
     val animators = remember { mutableMapOf<String, ValueAnimator>() }
+    val pinDrawables = remember { mutableMapOf<String, Pair<Bitmap, Drawable>>() }
 
     fun fitAll(map: MapView, points: List<GeoPoint>) {
         if (points.isEmpty()) return
@@ -214,6 +239,16 @@ fun FamilyMap(
             val box = BoundingBox.fromGeoPoints(points)
             map.zoomToBoundingBox(box.increaseByScale(1.3f), false, 120)
         }
+    }
+
+    /** Circular Life360-style pin with the member's photo (cached). */
+    fun photoPin(uid: String): Drawable? {
+        val bmp = photos[uid] ?: return null
+        val cached = pinDrawables[uid]
+        if (cached != null && cached.first === bmp) return cached.second
+        return runCatching {
+            circlePinDrawable(context, bmp).also { pinDrawables[uid] = bmp to it }
+        }.getOrNull()
     }
 
     /** Glide a pin from its last shown spot to the new one. */
@@ -368,10 +403,16 @@ fun FamilyMap(
                         while (trail.size > TRAIL_MAX_POINTS) trail.removeAt(0)
                     }
                     val battery = if (loc.battery in 0..100) " · 🔋${loc.battery}%" else ""
+                    val pinPhoto = photoPin(uid)
                     val marker = Marker(map).apply {
                         title = names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
                         snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)} · ${timeAgo(loc.updatedAt)}$battery"
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        if (pinPhoto != null) {
+                            icon = pinPhoto
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        } else {
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        }
                     }
                     animateMarker(map, uid, marker, point)
                     map.overlays.add(marker)

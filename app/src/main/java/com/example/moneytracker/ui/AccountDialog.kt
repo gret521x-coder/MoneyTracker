@@ -33,6 +33,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.util.Base64
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Switch
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.core.content.ContextCompat
+import com.example.moneytracker.sync.FamilySync
+import java.io.ByteArrayOutputStream
 
 @Composable
 fun AccountDialog(
@@ -46,6 +65,53 @@ fun AccountDialog(
     val familyId by session.familyId.collectAsState()
     val syncStatus by session.syncStatus.collectAsState()
     var message by remember { mutableStateOf<String?>(null) }
+
+    val photos by FamilySync.photos.collectAsState()
+    val sharing by FamilySync.sharingEnabled.collectAsState()
+    val myPhotoBmp = remember(photos) {
+        runCatching {
+            val b64 = photos[user?.uid] ?: return@runCatching null
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val bmp = context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it)
+                } ?: throw IllegalStateException("Could not read image")
+                val s = minOf(bmp.width, bmp.height)
+                val cropped = Bitmap.createBitmap(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s)
+                val small = Bitmap.createScaledBitmap(cropped, 128, 128, true)
+                val out = ByteArrayOutputStream()
+                small.compress(Bitmap.CompressFormat.JPEG, 70, out)
+                FamilySync.setMyPhoto(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+                message = "Photo updated \u2713"
+            }.onFailure { message = "Photo failed: ${it.message}" }
+        }
+    }
+
+    fun hasLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) FamilySync.setSharing(context, true)
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -121,6 +187,77 @@ fun AccountDialog(
                     Text("Offline mode — family sync is not set up yet.")
                     Spacer(Modifier.height(16.dp))
                 }
+                Text("Profile photo", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (myPhotoBmp != null) {
+                        Image(
+                            myPhotoBmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                        )
+                    } else {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    CircleShape
+                                )
+                        ) {
+                            Text(
+                                "\u2022",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    OutlinedButton(
+                        onClick = { photoPicker.launch("image/*") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Choose photo")
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Share my location", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Family sees you live — even with the app closed.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = sharing,
+                        onCheckedChange = { on ->
+                            if (!on) {
+                                FamilySync.setSharing(context, false)
+                            } else if (hasLocationPermission()) {
+                                FamilySync.setSharing(context, true)
+                            } else {
+                                val perms = mutableListOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                                if (Build.VERSION.SDK_INT >= 29) {
+                                    perms.add(Manifest.permission.ACTIVITY_RECOGNITION)
+                                }
+                                if (Build.VERSION.SDK_INT >= 33) {
+                                    perms.add(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                permissionLauncher.launch(perms.toTypedArray())
+                            }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
                 Text("Backup", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {

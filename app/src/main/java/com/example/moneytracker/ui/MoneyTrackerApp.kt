@@ -272,7 +272,7 @@ fun MoneyTrackerApp(
             }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            if (selectedTab != 2) ExtendedFloatingActionButton(
                 onClick = {
                     editingTransaction = null
                     showTransactionDialog = true
@@ -287,7 +287,7 @@ fun MoneyTrackerApp(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            FamilyBar(session = session)
+            if (selectedTab != 2) FamilyBar(session = session)
             Box(modifier = Modifier.weight(1f)) {
                 if (selectedTab == 0) {
                     Dashboard(
