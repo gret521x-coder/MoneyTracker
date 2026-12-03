@@ -65,7 +65,8 @@ data class HistoryPoint(
     val lat: Double = 0.0,
     val lng: Double = 0.0,
     val activity: String = "",
-    val battery: Int = -1
+    val battery: Int = -1,
+    val acc: Float = -1f
 )
 
 data class SosAlert(
@@ -466,7 +467,8 @@ object FamilySync {
         lng: Double,
         battery: Int = -1,
         speedMps: Float = -1f,
-        activityOverride: String? = null
+        activityOverride: String? = null,
+        accuracyM: Float = -1f
     ) {
         if (!ready()) return
         val uid = currentUid() ?: return
@@ -482,12 +484,19 @@ object FamilySync {
             if (activityOverride != null) data["activity"] = activityOverride
             locationsCol().document(uid).set(data, SetOptions.merge()).await()
         }
-        writeHistoryPoint(uid, lat, lng, battery)
+        writeHistoryPoint(uid, lat, lng, battery, accuracyM)
     }
 
     /** Breadcrumb history: stored only when moved 75m+ since the last point. */
-    private suspend fun writeHistoryPoint(uid: String, lat: Double, lng: Double, battery: Int) {
+    private suspend fun writeHistoryPoint(
+        uid: String,
+        lat: Double,
+        lng: Double,
+        battery: Int,
+        accuracyM: Float = -1f
+    ) {
         runCatching {
+            if (accuracyM > 100f) return
             val p = prefs()
             val plat = p.getFloat(KEY_LASTH_LAT, Float.NaN)
             val plng = p.getFloat(KEY_LASTH_LNG, Float.NaN)
@@ -504,6 +513,7 @@ object FamilySync {
                     "lng" to lng,
                     "activity" to lastActivityName,
                     "battery" to battery,
+                    "acc" to accuracyM,
                     "at" to System.currentTimeMillis()
                 )
             ).await()
@@ -1049,7 +1059,8 @@ object FamilySync {
                     lat = (data["lat"] as? Number)?.toDouble() ?: 0.0,
                     lng = (data["lng"] as? Number)?.toDouble() ?: 0.0,
                     activity = data["activity"] as? String ?: "",
-                    battery = (data["battery"] as? Number)?.toInt() ?: -1
+                    battery = (data["battery"] as? Number)?.toInt() ?: -1,
+                    acc = (data["acc"] as? Number)?.toFloat() ?: -1f
                 )
             }
         }.getOrDefault(emptyList())

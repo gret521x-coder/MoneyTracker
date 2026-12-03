@@ -103,7 +103,7 @@ fun FamilyScreen(session: SessionViewModel) {
     val events by FamilySync.events.collectAsState()
     val polls by FamilySync.polls.collectAsState()
     val sharing by FamilySync.sharingEnabled.collectAsState()
-    var dayTrails by remember { mutableStateOf<Map<String, List<GeoPoint>>>(emptyMap()) }
+    var dayTrails by remember { mutableStateOf<Map<String, List<HistoryPoint>>>(emptyMap()) }
     val scope = rememberCoroutineScope()
     var showSosConfirm by remember { mutableStateOf(false) }
     var sosBusy by remember { mutableStateOf(false) }
@@ -162,14 +162,13 @@ fun FamilyScreen(session: SessionViewModel) {
     LaunchedEffect(memberUids) {
         val startOfDay = LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault())
             .toInstant().toEpochMilli()
-        val trails = mutableMapOf<String, List<GeoPoint>>()
+        val trails = mutableMapOf<String, List<HistoryPoint>>()
         memberUids.forEach { uid ->
             runCatching {
                 val pts = FamilySync.getHistory(uid)
                     .filter { it.at >= startOfDay }
                     .sortedBy { it.at }
                     .takeLast(200)
-                    .map { GeoPoint(it.lat, it.lng) }
                 if (pts.size >= 2) trails[uid] = pts
             }
         }
