@@ -72,6 +72,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import com.example.moneytracker.sync.Checkin
 import com.example.moneytracker.sync.FamilySync
+import com.example.moneytracker.sync.DriveEvent
 import com.example.moneytracker.sync.HistoryPoint
 import com.example.moneytracker.sync.Trip
 import com.example.moneytracker.sync.MemberLocation
@@ -122,7 +123,7 @@ fun FamilyScreen(session: SessionViewModel) {
     var wakeStopFor by remember { mutableStateOf<Pair<String, String>?>(null) }
     var wakeStopBusy by remember { mutableStateOf(false) }
     var myLatLng by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-    var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places, 3 Events, 4 Polls
+    var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places, 3 Events, 4 Stats, 5 Polls
 
     fun hasLocationPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -392,6 +393,11 @@ fun FamilyScreen(session: SessionViewModel) {
             FilterChip(
                 selected = subTab == 4,
                 onClick = { subTab = 4 },
+                label = { Text("Stats") }
+            )
+            FilterChip(
+                selected = subTab == 5,
+                onClick = { subTab = 5 },
                 label = { Text("Polls") }
             )
         }
@@ -449,7 +455,7 @@ fun FamilyScreen(session: SessionViewModel) {
                         focusSeq++
                     },
                     onShowTrip = { trip ->
-                        tripTitle = "🚗 ${fmtDist(trip.distanceM)} · ${fmtDur(trip.endAt - trip.startAt)}"
+                        tripTitle = "${activityEmoji(trip.activity)}${fmtDist(trip.distanceM)} · ${fmtDur(trip.endAt - trip.startAt)}"
                         tripRoute = trip.points.map { GeoPoint(it.lat, it.lng) }
                     }
                 )
@@ -469,6 +475,7 @@ fun FamilyScreen(session: SessionViewModel) {
                     }
                 )
                 3 -> EventsPanel()
+                4 -> StatsPanel(memberUids = memberUids, memberNames = memberNames)
                 else -> PollsPanel(myUid = me?.uid)
             }
         }
@@ -985,6 +992,118 @@ private fun HistoryPanel(
             }
         }
     }
+}
+
+private data class MemberStats(
+    val uid: String,
+    val name: String,
+    val trips: Int,
+    val km: Float,
+    val driveMs: Long,
+    val topKmh: Int,
+    val longestM: Float
+)
+
+@Composable
+private fun StatsPanel(
+    memberUids: List<String>,
+    memberNames: Map<String, String>
+) {
+    var rows by remember { mutableStateOf<List<MemberStats>?>(null) }
+    var drives by remember { mutableStateOf<List<DriveEvent>?>(null) }
+
+    LaunchedEffect(memberUids) {
+        rows = null
+        drives = null
+        val cutoff = System.currentTimeMillis() - 7 * 24 * 3600_000L
+        rows = memberUids.map { uid ->
+            val trips = FamilySync.getTrips(uid).filter { it.endAt >= cutoff }
+            MemberStats(
+                uid = uid,
+                name = memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Member",
+                trips = trips.size,
+                km = trips.sumOf { it.distanceM.toDouble() }.toFloat() / 1000f,
+                driveMs = trips.sumOf { it.endAt - it.startAt },
+                topKmh = trips.maxOfOrNull { it.maxKmh } ?: 0,
+                longestM = trips.maxOfOrNull { it.distanceM } ?: 0f
+            )
+        }
+        drives = FamilySync.getDriveEvents(10)
+    }
+
+    val loaded = rows
+    when {
+        memberUids.isEmpty() -> Text("No members yet.")
+        loaded == null -> Text(
+            "Loading…",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val champs = loaded.filter { it.trips > 0 }
+            if (champs.isNotEmpty()) {
+                item(key = "crowns") {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text("🏆 This week", fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(4.dp))
+                            val speedKing = champs.maxByOrNull { it.topKmh }!!
+                            val roadWarrior = champs.maxByOrNull { it.km }!!
+                            Text("🏎️ Speed: ${speedKing.name} · ${speedKing.topKmh} km/h")
+                            Text("🛣️ Distance: ${roadWarrior.name} · ${fmtKm(roadWarrior.km)}")
+                        }
+                    }
+                }
+            }
+            items(loaded, key = { it.uid }) { r ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(r.name, fontWeight = FontWeight.SemiBold)
+                        if (r.trips == 0) {
+                            Text(
+                                "No drives this week.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Text("${r.trips} trips · ${fmtKm(r.km)} · ${fmtDur(r.driveMs)}")
+                            Text(
+                                "max ${r.topKmh} km/h · longest ${fmtDist(r.longestM)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            val feed = drives
+            if (!feed.isNullOrEmpty()) {
+                item(key = "feed-header") {
+                    Text("Recent drives", fontWeight = FontWeight.SemiBold)
+                }
+                items(feed, key = { it.id }) { ev ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            driveFeedLine(ev),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun fmtKm(km: Float): String =
+    if (km < 10) String.format(Locale.US, "%.1f km", km)
+    else "${km.roundToInt()} km"
+
+private fun driveFeedLine(ev: DriveEvent): String = when (ev.type) {
+    "started" -> "🚗 ${ev.name} started driving · ${fmtTime(ev.at)}"
+    "finished" -> "🏁 ${ev.name}: ${fmtDist(ev.distanceM)} in ${fmtDur(ev.durationS * 1000L)} · ${fmtTime(ev.at)}"
+    "overspeed" -> "🏎️ ${ev.name} hit ${ev.kmh} km/h · ${fmtTime(ev.at)}"
+    else -> "🚗 ${ev.name} · ${fmtTime(ev.at)}"
 }
 
 @Composable
