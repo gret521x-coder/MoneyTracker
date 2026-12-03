@@ -55,6 +55,7 @@ import com.example.moneytracker.ai.getApiKey
 import com.example.moneytracker.ai.getModel
 import com.example.moneytracker.ai.saveApiKey
 import com.example.moneytracker.ai.saveModel
+import com.example.moneytracker.money.currentPaydayStatus
 import kotlinx.coroutines.launch
 
 private val suggestions = listOf(
@@ -76,7 +77,8 @@ fun AiScreen(state: MoneyUiState) {
     var keyTail by remember { mutableStateOf(getApiKey(context).takeLast(4)) }
     var showKeyDialog by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
-    val insights = remember(state) { computeInsights(state) }
+    val payday = remember { currentPaydayStatus(context) }
+    val insights = remember(state) { computeInsights(state, payday) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var input by remember { mutableStateOf("") }
     var thinking by remember { mutableStateOf(false) }
@@ -94,7 +96,7 @@ fun AiScreen(state: MoneyUiState) {
         thinking = true
         scope.launch {
             val history = messages.dropLast(1).toList()
-            when (val ans = askGemini(context, buildDigest(state), history, q)) {
+            when (val ans = askGemini(context, buildDigest(state, payday), history, q)) {
                 is AiAnswer.Ok -> messages += ChatMessage(false, ans.text)
                 is AiAnswer.Err -> messages += ChatMessage(false, "⚠️ " + ans.text)
             }

@@ -42,6 +42,7 @@ FEATURES
 • Live activity + speed badges on map pins
 • Member quick-jump strip above the map
 • AI Budget Buddy: offline insights + Gemini chat (your own free key)
+• Payday-aware insights for salary cutoffs (BPO-friendly)
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
