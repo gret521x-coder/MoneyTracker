@@ -73,6 +73,7 @@ FEATURES
 • AI Buddy polish: key banner moved to Account settings, smaller headers, slimmer insight cards
 • AI Buddy: model picker in Account (dodge the 503-prone 3.8), auto-fallback across models, asterisk-free answers
 • Live Drive: 5-second tracking, red lights keep reporting, trips pin LIVE, speed shows when stopped
+• Teardrop pin tails under profile photos — the funnel tip marks the exact GPS spot
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
