@@ -138,7 +138,7 @@ object FamilySync {
     private const val KEY_LAST_CHECKIN = "last_checkin_at"
     private const val KEY_LAST_POLL = "last_poll_at"
     private const val KEY_LAST_EVENTN = "last_event_notif_day"
-    private const val KEY_ALARM_HANDLED = "alarm_handled_id"
+    private const val KEY_ALARM_DONE = "alarm_done_id"
 
     private lateinit var app: Application
     private lateinit var dao: MoneyDao
@@ -869,6 +869,11 @@ object FamilySync {
     suspend fun acknowledgeAlarm(id: String) {
         if (!ready()) return
         runCatching { alarmsCol().document(id).delete().await() }
+        markAlarmDone(id)
+    }
+
+    fun markAlarmDone(id: String) {
+        prefs().edit().putString(KEY_ALARM_DONE, id).apply()
         if (_incomingAlarm.value?.id == id) _incomingAlarm.value = null
     }
 
@@ -1247,9 +1252,11 @@ object FamilySync {
                         at = at
                     )
                 }.maxByOrNull { it.at }
-                val handled = prefs().getString(KEY_ALARM_HANDLED, null)
-                if (best != null && best.id != handled && best.fromUid != meUid) {
-                    prefs().edit().putString(KEY_ALARM_HANDLED, best.id).apply()
+                val doneId = prefs().getString(KEY_ALARM_DONE, null)
+                if (best != null && best.id != doneId && best.fromUid != meUid) {
+                    // No "handled" mark here on purpose: if the process is
+                    // force-killed mid-alarm, the restart re-blasts instead
+                    // of letting the sleeper escape.
                     _incomingAlarm.value = best
                 } else if (best == null) {
                     _incomingAlarm.value = null
