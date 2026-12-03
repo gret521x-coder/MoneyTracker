@@ -87,12 +87,16 @@ class LocationShareService : Service() {
             results[0] <= place.radius
         }.map { it.id }.toSet()
         val entered = inside - insideNow
-        if (entered.isNotEmpty()) {
+        val exited = insideNow - inside
+        if (entered.isNotEmpty() || exited.isNotEmpty()) {
             insideNow = inside.toMutableSet()
             geoPrefs().edit().putStringSet("inside", insideNow).apply()
             scope.launch {
                 entered.forEach { id ->
-                    placesCache.find { it.id == id }?.let { FamilySync.publishArrival(it.id, it.name) }
+                    placesCache.find { it.id == id }?.let { FamilySync.publishArrival(it.id, it.name, "arrived") }
+                }
+                exited.forEach { id ->
+                    placesCache.find { it.id == id }?.let { FamilySync.publishArrival(it.id, it.name, "left") }
                 }
             }
         } else if (inside != insideNow) {

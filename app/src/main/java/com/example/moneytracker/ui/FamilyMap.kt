@@ -211,6 +211,7 @@ fun FamilyMap(
     focusSeq: Int,
     photos: Map<String, Bitmap> = emptyMap(),
     selfPhoto: Bitmap? = null,
+    dayTrails: Map<String, List<GeoPoint>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -435,6 +436,17 @@ fun FamilyMap(
                     }
                     animateMarker(map, uid, marker, point)
                     map.overlays.add(marker)
+                }
+                // Today's persisted trails (from history) under the live session trails.
+                for ((uid, dayTrail) in dayTrails) {
+                    if (dayTrail.size < 2) continue
+                    val dayLine = Polyline().apply {
+                        setPoints(dayTrail)
+                        outlinePaint.color = trailColorFor(uid)
+                        outlinePaint.alpha = 110
+                        outlinePaint.strokeWidth = 7f
+                    }
+                    map.overlays.add(0, dayLine)
                 }
                 // Draw trails under the pins.
                 for ((uid, trail) in trails) {

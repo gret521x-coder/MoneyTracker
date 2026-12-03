@@ -32,6 +32,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 
 data class MemberLocation(
     val uid: String = "",
@@ -69,6 +72,40 @@ data class SosAlert(
     val at: Long = 0L
 )
 
+data class Bill(
+    val id: String = "",
+    val name: String = "",
+    val amountCentavos: Long = 0L,
+    val dueDay: Int = 1,
+    val lastPaidMonth: String = "",
+    val by: String = ""
+)
+
+data class Checkin(
+    val uid: String = "",
+    val name: String = "",
+    val text: String = "",
+    val at: Long = 0L
+)
+
+data class FamilyEvent(
+    val id: String = "",
+    val title: String = "",
+    val epochDay: Long = 0L,
+    val note: String = "",
+    val by: String = ""
+)
+
+data class Poll(
+    val id: String = "",
+    val question: String = "",
+    val options: List<String> = emptyList(),
+    val votes: Map<String, Int> = emptyMap(),
+    val by: String = "",
+    val open: Boolean = true,
+    val at: Long = 0L
+)
+
 /**
  * Family cloud sync backed by Firebase (Auth + Firestore).
  *
@@ -89,6 +126,9 @@ object FamilySync {
     private const val KEY_LASTH_LNG = "lasth_lng"
     private const val KEY_LAST_SOS = "last_sos_at"
     private const val KEY_LAST_BATT = "last_batt_at"
+    private const val KEY_LAST_CHECKIN = "last_checkin_at"
+    private const val KEY_LAST_POLL = "last_poll_at"
+    private const val KEY_LAST_EVENTN = "last_event_notif_day"
 
     private lateinit var app: Application
     private lateinit var dao: MoneyDao
@@ -124,6 +164,18 @@ object FamilySync {
     private val _activeSos = MutableStateFlow<SosAlert?>(null)
     val activeSos: StateFlow<SosAlert?> = _activeSos.asStateFlow()
 
+    private val _bills = MutableStateFlow<List<Bill>>(emptyList())
+    val bills: StateFlow<List<Bill>> = _bills.asStateFlow()
+
+    private val _checkins = MutableStateFlow<List<Checkin>>(emptyList())
+    val checkins: StateFlow<List<Checkin>> = _checkins.asStateFlow()
+
+    private val _events = MutableStateFlow<List<FamilyEvent>>(emptyList())
+    val events: StateFlow<List<FamilyEvent>> = _events.asStateFlow()
+
+    private val _polls = MutableStateFlow<List<Poll>>(emptyList())
+    val polls: StateFlow<List<Poll>> = _polls.asStateFlow()
+
     private var txListener: ListenerRegistration? = null
     private var budgetListener: ListenerRegistration? = null
     private var familyListener: ListenerRegistration? = null
@@ -133,6 +185,10 @@ object FamilySync {
     private var arrivalsListener: ListenerRegistration? = null
     private var sosListener: ListenerRegistration? = null
     private var batteryListener: ListenerRegistration? = null
+    private var billsListener: ListenerRegistration? = null
+    private var checkinsListener: ListenerRegistration? = null
+    private var eventsListener: ListenerRegistration? = null
+    private var pollsListener: ListenerRegistration? = null
     private var firstTxSnapshot = true
     private var firstBudgetSnapshot = true
 
@@ -181,6 +237,14 @@ object FamilySync {
     private fun sosCol() = familyDoc().collection("sos")
 
     private fun batteryCol() = familyDoc().collection("batteryAlerts")
+
+    private fun billsCol() = familyDoc().collection("bills")
+
+    private fun checkinsCol() = familyDoc().collection("checkins")
+
+    private fun eventsCol() = familyDoc().collection("events")
+
+    private fun pollsCol() = familyDoc().collection("polls")
 
     private fun ready(): Boolean {
         if (!configured) return false
@@ -397,7 +461,7 @@ object FamilySync {
 
     // ---------- arrival alerts ----------
 
-    suspend fun publishArrival(placeId: String, place: String) {
+    suspend fun publishArrival(placeId: String, place: String, kind: String = "arrived") {
         if (!ready()) return
         val uid = currentUid() ?: return
         runCatching {
@@ -407,13 +471,14 @@ object FamilySync {
                     "name" to ownerName(),
                     "placeId" to placeId,
                     "place" to place,
+                    "kind" to kind,
                     "at" to System.currentTimeMillis()
                 )
             ).await()
         }
     }
 
-    private fun showArrivalNotification(name: String, place: String) {
+    private fun showArrivalNotification(name: String, place: String, kind: String = "arrived") {
         runCatching {
             val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
@@ -430,7 +495,7 @@ object FamilySync {
                 app, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(app, "arrivals")
-                .setContentTitle("\uD83D\uDCCD $name arrived at $place")
+                .setContentTitle(if (kind == "left") "\uD83D\uDC4B $name left $place" else "\uD83D\uDCCD $name arrived at $place")
                 .setContentText("Tap to open the family map.")
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
                 .setContentIntent(pending)
@@ -537,6 +602,236 @@ object FamilySync {
         }
     }
 
+    // ---------- bills ----------
+
+    suspend fun addBill(name: String, amountCentavos: Long, dueDay: Int): Boolean {
+        if (!ready()) return false
+        return runCatching {
+            billsCol().add(
+                mapOf(
+                    "name" to name,
+                    "amountCentavos" to amountCentavos,
+                    "dueDay" to dueDay.coerceIn(1, 31),
+                    "lastPaidMonth" to "",
+                    "by" to ownerName(),
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+        }.isSuccess
+    }
+
+    suspend fun deleteBill(id: String): Boolean {
+        if (!ready()) return false
+        return runCatching { billsCol().document(id).delete().await() }.isSuccess
+    }
+
+    suspend fun markBillPaid(id: String): Boolean {
+        if (!ready()) return false
+        return runCatching {
+            billsCol().document(id)
+                .update("lastPaidMonth", YearMonth.now().toString()).await()
+        }.isSuccess
+    }
+
+    private fun checkBillDues(bills: List<Bill>) {
+        val today = LocalDate.now()
+        val monthKey = YearMonth.from(today).toString()
+        val p = prefs()
+        bills.forEach { bill ->
+            if (bill.lastPaidMonth == monthKey) return@forEach
+            val dom = today.withDayOfMonth(minOf(bill.dueDay, today.lengthOfMonth()))
+            val daysUntil = ChronoUnit.DAYS.between(today, dom).toInt()
+            if (daysUntil > 3) return@forEach
+            if (p.getLong("billn_" + bill.id, -1L) == today.toEpochDay()) return@forEach
+            p.edit().putLong("billn_" + bill.id, today.toEpochDay()).apply()
+            val whenText = when {
+                daysUntil < 0 -> "overdue by ${-daysUntil}d"
+                daysUntil == 0 -> "due today"
+                else -> "due in ${daysUntil}d"
+            }
+            showBillNotification(bill.name.ifBlank { "Bill" }, whenText)
+        }
+    }
+
+    private fun showBillNotification(name: String, whenText: String) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel("bills", "Bill reminders", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                app, 3, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(app, "bills")
+                .setContentTitle("\uD83E\uDDFE $name $whenText")
+                .setContentText("Tap to open Money and pay it.")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(System.currentTimeMillis().toInt(), notification)
+        }
+    }
+
+    // ---------- check-ins ----------
+
+    suspend fun sendCheckin(text: String): Boolean {
+        if (!ready()) return false
+        val uid = currentUid() ?: return false
+        return runCatching {
+            checkinsCol().add(
+                mapOf(
+                    "uid" to uid,
+                    "name" to ownerName(),
+                    "text" to text,
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+        }.isSuccess
+    }
+
+    private fun showCheckinNotification(name: String, text: String) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel("checkins", "Family check-ins", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                app, 4, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(app, "checkins")
+                .setContentTitle("\uD83D\uDCAC $name")
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(System.currentTimeMillis().toInt(), notification)
+        }
+    }
+
+    // ---------- family calendar ----------
+
+    suspend fun addEvent(title: String, epochDay: Long, note: String): Boolean {
+        if (!ready()) return false
+        return runCatching {
+            eventsCol().add(
+                mapOf(
+                    "title" to title,
+                    "epochDay" to epochDay,
+                    "note" to note,
+                    "by" to ownerName(),
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+        }.isSuccess
+    }
+
+    suspend fun deleteEvent(id: String): Boolean {
+        if (!ready()) return false
+        return runCatching { eventsCol().document(id).delete().await() }.isSuccess
+    }
+
+    private fun checkEventSoon(events: List<FamilyEvent>) {
+        val today = LocalDate.now().toEpochDay()
+        val p = prefs()
+        if (p.getLong(KEY_LAST_EVENTN, -1L) == today) return
+        p.edit().putLong(KEY_LAST_EVENTN, today).apply()
+        events.filter { it.epochDay in today..today + 2 }.take(3).forEach { e ->
+            val whenText = when ((e.epochDay - today).toInt()) {
+                0 -> "today"
+                1 -> "tomorrow"
+                else -> "in 2 days"
+            }
+            showEventNotification(e.title, whenText)
+        }
+    }
+
+    private fun showEventNotification(title: String, whenText: String) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel("events", "Family events", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                app, 5, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(app, "events")
+                .setContentTitle("\uD83D\uDCC5 $title")
+                .setContentText("Family event $whenText.")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(System.currentTimeMillis().toInt(), notification)
+        }
+    }
+
+    // ---------- food polls ----------
+
+    suspend fun createPoll(question: String, options: List<String>): Boolean {
+        if (!ready()) return false
+        return runCatching {
+            pollsCol().add(
+                mapOf(
+                    "question" to question,
+                    "options" to options,
+                    "votes" to emptyMap<String, Int>(),
+                    "by" to ownerName(),
+                    "open" to true,
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+        }.isSuccess
+    }
+
+    suspend fun votePoll(id: String, optionIdx: Int): Boolean {
+        if (!ready()) return false
+        val uid = currentUid() ?: return false
+        return runCatching {
+            pollsCol().document(id).update("votes.$uid", optionIdx).await()
+        }.isSuccess
+    }
+
+    suspend fun closePoll(id: String): Boolean {
+        if (!ready()) return false
+        return runCatching {
+            pollsCol().document(id).update("open", false).await()
+        }.isSuccess
+    }
+
+    private fun showPollNotification(by: String, question: String) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel("polls", "Family polls", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                app, 6, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(app, "polls")
+                .setContentTitle("\uD83D\uDCCA New family poll")
+                .setContentText("$question — tap to vote.")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(System.currentTimeMillis().toInt(), notification)
+        }
+    }
+
     // ---------- profile photos ----------
 
     suspend fun setMyPhoto(base64: String): Boolean {
@@ -593,6 +888,10 @@ object FamilySync {
         arrivalsListener?.remove()
         sosListener?.remove()
         batteryListener?.remove()
+        billsListener?.remove()
+        checkinsListener?.remove()
+        eventsListener?.remove()
+        pollsListener?.remove()
         txListener = txCol().addSnapshotListener { snap, err ->
             if (err != null) {
                 setStatus("Waiting for internet…")
@@ -704,22 +1003,25 @@ object FamilySync {
             val lastSeen = prefs().getLong(KEY_LAST_ARR, 0L)
             var maxAt = lastSeen
             val me = currentUid()
-            val fresh = mutableListOf<Pair<String, String>>()
+            val fresh = mutableListOf<Triple<String, String, String>>()
             for (d in snap.documents) {
                 val data = d.data ?: continue
                 val at = (data["at"] as? Number)?.toLong() ?: 0L
                 if (at > maxAt) maxAt = at
                 if (lastSeen != 0L && at > lastSeen && (data["uid"] as? String) != me) {
                     fresh.add(
-                        (data["name"] as? String ?: "Family") to
-                            (data["place"] as? String ?: "a place")
+                        Triple(
+                            data["name"] as? String ?: "Family",
+                            data["place"] as? String ?: "a place",
+                            data["kind"] as? String ?: "arrived"
+                        )
                     )
                 }
             }
             if (maxAt > lastSeen) {
                 prefs().edit().putLong(KEY_LAST_ARR, maxAt).apply()
             }
-            fresh.take(3).forEach { (name, place) -> showArrivalNotification(name, place) }
+            fresh.take(3).forEach { (name, place, kind) -> showArrivalNotification(name, place, kind) }
         }
         sosListener = sosCol().orderBy("at", Query.Direction.DESCENDING).limit(1)
             .addSnapshotListener { snap, _ ->
@@ -773,6 +1075,117 @@ object FamilySync {
                 }
                 freshBatt.take(3).forEach { (name, batt) -> showBatteryNotification(name, batt) }
             }
+        billsListener = billsCol().addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            val bills = snap.documents.mapNotNull { d ->
+                val data = d.data ?: return@mapNotNull null
+                Bill(
+                    id = d.id,
+                    name = data["name"] as? String ?: "",
+                    amountCentavos = (data["amountCentavos"] as? Number)?.toLong() ?: 0L,
+                    dueDay = (data["dueDay"] as? Number)?.toInt() ?: 1,
+                    lastPaidMonth = data["lastPaidMonth"] as? String ?: "",
+                    by = data["by"] as? String ?: ""
+                )
+            }
+            _bills.value = bills
+            checkBillDues(bills)
+        }
+        checkinsListener = checkinsCol().orderBy("at", Query.Direction.DESCENDING).limit(30)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                val cutoff = System.currentTimeMillis() - 7 * 24 * 3600_000L
+                val stale = snap.documents.filter {
+                    ((it.data?.get("at") as? Number)?.toLong() ?: 0L) < cutoff
+                }
+                if (stale.isNotEmpty()) {
+                    val batch = Firebase.firestore.batch()
+                    stale.take(20).forEach { batch.delete(it.reference) }
+                    batch.commit()
+                }
+                _checkins.value = snap.documents.mapNotNull { d ->
+                    val data = d.data ?: return@mapNotNull null
+                    Checkin(
+                        uid = data["uid"] as? String ?: "",
+                        name = data["name"] as? String ?: "",
+                        text = data["text"] as? String ?: "",
+                        at = (data["at"] as? Number)?.toLong() ?: 0L
+                    )
+                }
+                val lastSeen = prefs().getLong(KEY_LAST_CHECKIN, 0L)
+                var maxAt = lastSeen
+                val me = currentUid()
+                val freshIn = mutableListOf<Pair<String, String>>()
+                for (d in snap.documents) {
+                    val data = d.data ?: continue
+                    val at = (data["at"] as? Number)?.toLong() ?: 0L
+                    if (at > maxAt) maxAt = at
+                    if (lastSeen != 0L && at > lastSeen && (data["uid"] as? String) != me) {
+                        freshIn.add(
+                            ((data["name"] as? String)?.takeIf { it.isNotBlank() } ?: "Family") to
+                                ((data["text"] as? String ?: "").takeIf { it.isNotBlank() } ?: "checked in")
+                        )
+                    }
+                }
+                if (maxAt > lastSeen) {
+                    prefs().edit().putLong(KEY_LAST_CHECKIN, maxAt).apply()
+                }
+                freshIn.take(3).forEach { (name, text) -> showCheckinNotification(name, text) }
+            }
+        eventsListener = eventsCol().orderBy("epochDay", Query.Direction.ASCENDING).limit(50)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                val events = snap.documents.mapNotNull { d ->
+                    val data = d.data ?: return@mapNotNull null
+                    FamilyEvent(
+                        id = d.id,
+                        title = data["title"] as? String ?: "",
+                        epochDay = (data["epochDay"] as? Number)?.toLong() ?: 0L,
+                        note = data["note"] as? String ?: "",
+                        by = data["by"] as? String ?: ""
+                    )
+                }
+                _events.value = events
+                checkEventSoon(events)
+            }
+        pollsListener = pollsCol().orderBy("at", Query.Direction.DESCENDING).limit(10)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                _polls.value = snap.documents.mapNotNull { d ->
+                    val data = d.data ?: return@mapNotNull null
+                    Poll(
+                        id = d.id,
+                        question = data["question"] as? String ?: "",
+                        options = (data["options"] as? List<*>)?.mapNotNull { it as? String }
+                            ?: emptyList(),
+                        votes = (data["votes"] as? Map<*, *>)?.mapNotNull { (k, v) ->
+                            (k as? String)?.let { it to ((v as? Number)?.toInt() ?: 0) }
+                        }?.toMap() ?: emptyMap(),
+                        by = data["by"] as? String ?: "",
+                        open = data["open"] as? Boolean ?: true,
+                        at = (data["at"] as? Number)?.toLong() ?: 0L
+                    )
+                }
+                val lastSeen = prefs().getLong(KEY_LAST_POLL, 0L)
+                var maxAt = lastSeen
+                val me = currentUid()
+                val freshPolls = mutableListOf<Pair<String, String>>()
+                for (d in snap.documents) {
+                    val data = d.data ?: continue
+                    val at = (data["at"] as? Number)?.toLong() ?: 0L
+                    if (at > maxAt) maxAt = at
+                    if (lastSeen != 0L && at > lastSeen && (data["open"] as? Boolean ?: true)) {
+                        freshPolls.add(
+                            ((data["by"] as? String)?.takeIf { it.isNotBlank() } ?: "Family") to
+                                ((data["question"] as? String ?: "").takeIf { it.isNotBlank() } ?: "New poll")
+                        )
+                    }
+                }
+                if (maxAt > lastSeen) {
+                    prefs().edit().putLong(KEY_LAST_POLL, maxAt).apply()
+                }
+                freshPolls.take(2).forEach { (by, q) -> showPollNotification(by, q) }
+            }
     }
 
     fun stop() {
@@ -785,6 +1198,10 @@ object FamilySync {
         arrivalsListener?.remove()
         sosListener?.remove()
         batteryListener?.remove()
+        billsListener?.remove()
+        checkinsListener?.remove()
+        eventsListener?.remove()
+        pollsListener?.remove()
         txListener = null
         budgetListener = null
         familyListener = null
@@ -794,6 +1211,10 @@ object FamilySync {
         arrivalsListener = null
         sosListener = null
         batteryListener = null
+        billsListener = null
+        checkinsListener = null
+        eventsListener = null
+        pollsListener = null
     }
 
     // ----- transactions -----
