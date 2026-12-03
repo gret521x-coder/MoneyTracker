@@ -59,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.moneytracker.sync.Checkin
 import com.example.moneytracker.sync.FamilySync
 import com.example.moneytracker.sync.HistoryPoint
 import com.example.moneytracker.sync.MemberLocation
@@ -68,8 +69,10 @@ import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import org.osmdroid.util.GeoPoint
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -85,16 +88,44 @@ fun FamilyScreen(session: SessionViewModel) {
     val photos by FamilySync.photos.collectAsState()
     val me by session.user.collectAsState()
     val activeSos by FamilySync.activeSos.collectAsState()
+    val checkins by FamilySync.checkins.collectAsState()
+    val events by FamilySync.events.collectAsState()
+    val polls by FamilySync.polls.collectAsState()
+    var dayTrails by remember { mutableStateOf<Map<String, List<GeoPoint>>>(emptyMap()) }
     val scope = rememberCoroutineScope()
     var showSosConfirm by remember { mutableStateOf(false) }
     var sosBusy by remember { mutableStateOf(false) }
     var myLatLng by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-    var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places
+    var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places, 3 Events, 4 Polls
 
     // Tap a member card (or history row) to center the map on them.
     var focusUid by remember { mutableStateOf<String?>(null) }
     var focusPoint by remember { mutableStateOf<MemberLocation?>(null) }
     var focusSeq by remember { mutableIntStateOf(0) }
+
+    val latestCheckins = remember(checkins) {
+        checkins.filter { System.currentTimeMillis() - it.at < 24 * 3600_000L }
+            .groupBy { it.uid }
+            .mapValues { (_, v) -> v.maxBy { it.at } ?: v.first() }
+    }
+
+    // Today's persisted trail per member (from saved history).
+    LaunchedEffect(memberUids) {
+        val startOfDay = LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault())
+            .toInstant().toEpochMilli()
+        val trails = mutableMapOf<String, List<GeoPoint>>()
+        memberUids.forEach { uid ->
+            runCatching {
+                val pts = FamilySync.getHistory(uid)
+                    .filter { it.at >= startOfDay }
+                    .sortedBy { it.at }
+                    .takeLast(200)
+                    .map { GeoPoint(it.lat, it.lng) }
+                if (pts.size >= 2) trails[uid] = pts
+            }
+        }
+        dayTrails = trails
+    }
 
     val photoBitmaps = remember(photos) {
         photos.mapNotNull { (uid, b64) -> decodePhoto(b64)?.let { uid to it } }.toMap()
@@ -165,6 +196,7 @@ fun FamilyScreen(session: SessionViewModel) {
                 focusSeq = focusSeq,
                 photos = photoBitmaps,
                 selfPhoto = me?.uid?.let { photoBitmaps[it] },
+                dayTrails = dayTrails,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -187,6 +219,16 @@ fun FamilyScreen(session: SessionViewModel) {
                 selected = subTab == 2,
                 onClick = { subTab = 2 },
                 label = { Text("Places (${places.size})") }
+            )
+            FilterChip(
+                selected = subTab == 3,
+                onClick = { subTab = 3 },
+                label = { Text("Events (${events.size})") }
+            )
+            FilterChip(
+                selected = subTab == 4,
+                onClick = { subTab = 4 },
+                label = { Text("Polls") }
             )
             Button(
                 onClick = { showSosConfirm = true },
@@ -211,6 +253,17 @@ fun FamilyScreen(session: SessionViewModel) {
                     locations = locations,
                     photoBitmaps = photoBitmaps,
                     myLatLng = myLatLng,
+                    latestCheckins = latestCheckins,
+                    onCheckin = { text ->
+                        scope.launch {
+                            val ok = FamilySync.sendCheckin(text)
+                            Toast.makeText(
+                                context,
+                                if (ok) "Checked in ✓" else "Check-in failed — check connection",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
                     onFocus = { uid ->
                         focusPoint = null
                         focusUid = uid
@@ -226,7 +279,9 @@ fun FamilyScreen(session: SessionViewModel) {
                         focusSeq++
                     }
                 )
-                else -> PlacesPanel(places = places)
+                2 -> PlacesPanel(places = places)
+                3 -> EventsPanel()
+                else -> PollsPanel(myUid = me?.uid)
             }
         }
     }
@@ -270,6 +325,14 @@ fun FamilyScreen(session: SessionViewModel) {
     }
 }
 
+private val checkinPresets = listOf(
+    "On my way home 🏠",
+    "Nasa school na 🎒",
+    "Nasa work na 💼",
+    "OTW 🚗",
+    "Traffic 😩"
+)
+
 @Composable
 private fun MembersList(
     memberUids: List<String>,
@@ -277,12 +340,36 @@ private fun MembersList(
     locations: Map<String, MemberLocation>,
     photoBitmaps: Map<String, Bitmap>,
     myLatLng: Pair<Double, Double>?,
+    latestCheckins: Map<String, Checkin>,
+    onCheckin: (String) -> Unit,
     onFocus: (String) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        item {
+            Column {
+                Text(
+                    "Check in with one tap:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    checkinPresets.forEach { preset ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onCheckin(preset) },
+                            label = { Text(preset) }
+                        )
+                    }
+                }
+            }
+        }
         if (memberUids.isEmpty()) {
             item { Text("No members yet.") }
         } else {
@@ -292,6 +379,7 @@ private fun MembersList(
                     location = locations[uid],
                     photo = photoBitmaps[uid],
                     myLatLng = myLatLng,
+                    checkin = latestCheckins[uid],
                     onFocus = { onFocus(uid) }
                 )
             }
@@ -305,6 +393,7 @@ private fun MemberRow(
     location: MemberLocation?,
     photo: Bitmap?,
     myLatLng: Pair<Double, Double>?,
+    checkin: Checkin?,
     onFocus: () -> Unit
 ) {
     val context = LocalContext.current
@@ -351,6 +440,14 @@ private fun MemberRow(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (checkin != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "💬 ${checkin.text}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
             if (location != null) {

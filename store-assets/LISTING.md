@@ -37,6 +37,7 @@ FEATURES
 • Satellite view & offline maps
 • History, saved places with arrival alerts & profile photos
 • SOS emergency alerts & low-battery notifications
+• Bills with reminders, who-spent-what, departures, check-ins, day trails, calendar & polls
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

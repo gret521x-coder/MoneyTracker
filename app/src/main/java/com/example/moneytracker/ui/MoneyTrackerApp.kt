@@ -81,6 +81,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.data.TransactionEntity
+import com.example.moneytracker.sync.Bill
+import com.example.moneytracker.sync.FamilySync
 import com.example.moneytracker.ui.theme.AppTheme
 import com.example.moneytracker.ui.theme.ThemeMode
 import com.example.moneytracker.update.UpdateChecker
@@ -293,7 +295,22 @@ fun MoneyTrackerApp(
                             editingTransaction = it
                             showTransactionDialog = true
                         },
-                        onDelete = viewModel::delete
+                        onDelete = viewModel::delete,
+                        onPayBill = { bill ->
+                            viewModel.save(
+                                TransactionEntity(
+                                    id = 0,
+                                    amountCentavos = bill.amountCentavos,
+                                    type = TYPE_EXPENSE,
+                                    category = "Bills",
+                                    epochDay = LocalDate.now().toEpochDay(),
+                                    note = "Paid: ${bill.name}",
+                                    remoteId = "",
+                                    owner = ""
+                                )
+                            )
+                            scope.launch { FamilySync.markBillPaid(bill.id) }
+                        }
                     )
                 }
             }
@@ -505,9 +522,10 @@ private fun MoneySection(
     onShiftMonth: (Long) -> Unit,
     onSetBudget: () -> Unit,
     onEdit: (TransactionEntity) -> Unit,
-    onDelete: (TransactionEntity) -> Unit
+    onDelete: (TransactionEntity) -> Unit,
+    onPayBill: (Bill) -> Unit
 ) {
-    var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions
+    var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -523,6 +541,11 @@ private fun MoneySection(
                 onClick = { moneySubTab = 1 },
                 label = { Text("Transactions") }
             )
+            FilterChip(
+                selected = moneySubTab == 2,
+                onClick = { moneySubTab = 2 },
+                label = { Text("Bills") }
+            )
         }
         Box(modifier = Modifier.weight(1f)) {
             if (moneySubTab == 0) {
@@ -531,12 +554,14 @@ private fun MoneySection(
                     onShiftMonth = onShiftMonth,
                     onSetBudget = onSetBudget
                 )
-            } else {
+            } else if (moneySubTab == 1) {
                 History(
                     state = state,
                     onEdit = onEdit,
                     onDelete = onDelete
                 )
+            } else {
+                BillsPanel(onPay = onPayBill)
             }
         }
     }
@@ -637,6 +662,45 @@ private fun Dashboard(
                             Spacer(Modifier.height(4.dp))
                             LinearProgressIndicator(
                                 progress = { amount.toFloat() / maxExpense.toFloat() },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = chartColors[index % chartColors.size]
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Spending by member", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(12.dp))
+                    val mine = FamilySync.ownerName()
+                    val byMember = state.monthlyTransactions
+                        .filter { it.type == TYPE_EXPENSE }
+                        .groupBy { it.owner.ifBlank { mine } }
+                        .mapValues { (_, items) -> items.sumOf { it.amountCentavos } }
+                        .entries
+                        .sortedByDescending { it.value }
+                    if (byMember.isEmpty()) {
+                        Text("No expenses this month yet.")
+                    } else {
+                        val maxSpent = byMember.maxOf { it.value }.coerceAtLeast(1L)
+                        byMember.forEachIndexed { index, (name, amount) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (name.isBlank() || name == mine) "You" else name,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(money(amount), fontWeight = FontWeight.SemiBold)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            LinearProgressIndicator(
+                                progress = { amount.toFloat() / maxSpent.toFloat() },
                                 modifier = Modifier.fillMaxWidth(),
                                 color = chartColors[index % chartColors.size]
                             )
@@ -1125,7 +1189,7 @@ private fun BudgetDialog(
     )
 }
 
-private fun money(centavos: Long): String {
+internal fun money(centavos: Long): String {
     val format = NumberFormat.getNumberInstance(Locale.US).apply {
         minimumFractionDigits = 2
         maximumFractionDigits = 2
@@ -1135,7 +1199,7 @@ private fun money(centavos: Long): String {
     return prefix + format.format(value)
 }
 
-private fun parseAmount(text: String): Long? {
+internal fun parseAmount(text: String): Long? {
     val trimmed = text.trim()
     if (!Regex("^[0-9]{1,10}(\\.[0-9]{1,2})?$").matches(trimmed)) return null
     return try {
