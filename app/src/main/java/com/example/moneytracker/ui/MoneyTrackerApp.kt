@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -161,7 +160,7 @@ fun MoneyTrackerApp(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Family", fontWeight = FontWeight.Bold)
+                        Text(if (selectedTab == 0) "Family" else "Money", fontWeight = FontWeight.Bold)
                         Text(
                             "Money and family, in focus",
                             style = MaterialTheme.typography.bodySmall,
@@ -254,25 +253,19 @@ fun MoneyTrackerApp(
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = "Money") },
-                    label = { Text("Money") }
+                    icon = { Icon(Icons.Filled.People, contentDescription = "Family") },
+                    label = { Text("Family") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Filled.List, contentDescription = "Transactions") },
-                    label = { Text("Transactions") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Filled.People, contentDescription = "Family") },
-                    label = { Text("Family") }
+                    icon = { Icon(Icons.Filled.Home, contentDescription = "Money") },
+                    label = { Text("Money") }
                 )
             }
         },
         floatingActionButton = {
-            if (selectedTab != 2) ExtendedFloatingActionButton(
+            if (selectedTab != 0) ExtendedFloatingActionButton(
                 onClick = {
                     editingTransaction = null
                     showTransactionDialog = true
@@ -287,25 +280,21 @@ fun MoneyTrackerApp(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (selectedTab != 2) FamilyBar(session = session)
+            if (selectedTab != 0) FamilyBar(session = session)
             Box(modifier = Modifier.weight(1f)) {
                 if (selectedTab == 0) {
-                    Dashboard(
+                    FamilyScreen(session = session)
+                } else {
+                    MoneySection(
                         state = state,
                         onShiftMonth = viewModel::shiftMonth,
-                        onSetBudget = { showBudgetDialog = true }
-                    )
-                } else if (selectedTab == 1) {
-                    History(
-                        state = state,
+                        onSetBudget = { showBudgetDialog = true },
                         onEdit = {
                             editingTransaction = it
                             showTransactionDialog = true
                         },
                         onDelete = viewModel::delete
                     )
-                } else {
-                    FamilyScreen(session = session)
                 }
             }
         }
@@ -505,6 +494,49 @@ private fun FamilyBar(session: SessionViewModel) {
                 }
             ) {
                 Icon(Icons.Filled.ContentCopy, contentDescription = "Copy family code")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoneySection(
+    state: MoneyUiState,
+    onShiftMonth: (Long) -> Unit,
+    onSetBudget: () -> Unit,
+    onEdit: (TransactionEntity) -> Unit,
+    onDelete: (TransactionEntity) -> Unit
+) {
+    var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            FilterChip(
+                selected = moneySubTab == 0,
+                onClick = { moneySubTab = 0 },
+                label = { Text("Overview") }
+            )
+            FilterChip(
+                selected = moneySubTab == 1,
+                onClick = { moneySubTab = 1 },
+                label = { Text("Transactions") }
+            )
+        }
+        Box(modifier = Modifier.weight(1f)) {
+            if (moneySubTab == 0) {
+                Dashboard(
+                    state = state,
+                    onShiftMonth = onShiftMonth,
+                    onSetBudget = onSetBudget
+                )
+            } else {
+                History(
+                    state = state,
+                    onEdit = onEdit,
+                    onDelete = onDelete
+                )
             }
         }
     }
