@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -260,7 +261,8 @@ private fun clusterPinBitmap(context: Context, photos: List<Bitmap?>): Bitmap {
     val extra = if (photos.size > 3) 1 else 0
     val slots = shown.size + extra
     val step = (d * 0.55f).toInt().coerceAtLeast(1)
-    val out = Bitmap.createBitmap(d + step * (slots - 1), d, Bitmap.Config.ARGB_8888)
+    val tailH = (15 * density).toInt().coerceAtLeast(1)
+    val out = Bitmap.createBitmap(d + step * (slots - 1), d + tailH, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     shown.forEachIndexed { i, photo ->
@@ -281,6 +283,7 @@ private fun clusterPinBitmap(context: Context, photos: List<Bitmap?>): Bitmap {
         val baseline = cy - (paint.descent() + paint.ascent()) / 2f
         canvas.drawText("+${photos.size - 3}", cx, baseline, paint)
     }
+    drawPinTail(canvas, out.width / 2f, d.toFloat(), density)
     return out
 }
 
@@ -299,10 +302,6 @@ private fun circlePinBitmap(context: Context, bmp: Bitmap): Bitmap {
     canvas.drawCircle(size / 2f, size / 2f, size / 2f - border, paint)
     return out
 }
-
-/** Circular white-bordered pin drawable from a square photo bitmap. */
-private fun circlePinDrawable(context: Context, bmp: Bitmap): Drawable =
-    BitmapDrawable(context.resources, circlePinBitmap(context, bmp))
 
 /** Pill text for the pin badge: activity emoji + km/h, speed-inferred when unknown. */
 private fun badgeLabel(activity: String, kmh: Int, fresh: Boolean): String {
@@ -337,8 +336,42 @@ private fun dotPinBitmap(context: Context, sizePx: Int): Bitmap {
 }
 
 /**
+ * Teardrop tail under a pin face: white-bordered purple funnel whose tip is
+ * the exact geo-point (markers anchor bottom-center, so the tip never lies).
+ */
+private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float) {
+    val tailW = 22 * density
+    val tailH = 15 * density
+    val border = 3 * density
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = android.graphics.Color.WHITE
+    }
+    canvas.drawPath(
+        Path().apply {
+            moveTo(cx - tailW / 2f, topY)
+            lineTo(cx + tailW / 2f, topY)
+            lineTo(cx, topY + tailH)
+            close()
+        },
+        paint
+    )
+    paint.color = 0xFF6750A4.toInt()
+    canvas.drawPath(
+        Path().apply {
+            moveTo(cx - tailW / 2f + border, topY)
+            lineTo(cx + tailW / 2f - border, topY)
+            lineTo(cx, topY + tailH - border * 1.5f)
+            close()
+        },
+        paint
+    )
+}
+
+/**
  * Life360-style marker: a white pill with activity emoji + speed floating
- * above the member's photo circle (or a purple dot when no photo).
+ * above the member's photo circle (or a purple dot when no photo),
+ * with a funnel tail whose tip marks the exact spot.
  */
 private fun activityBadgeDrawable(
     context: Context,
@@ -350,36 +383,37 @@ private fun activityBadgeDrawable(
     val density = context.resources.displayMetrics.density
     val pinSize = (56 * density).toInt().coerceAtLeast(1)
     val label = badgeLabel(activity, kmh, fresh)
-    if (label.isBlank()) {
-        if (photo != null) return circlePinDrawable(context, photo)
-        return BitmapDrawable(context.resources, dotPinBitmap(context, pinSize))
-    }
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 13 * density
         color = android.graphics.Color.BLACK
         textAlign = Paint.Align.CENTER
     }
-    val pillW = textPaint.measureText(label) + 20 * density
+    val pillW = if (label.isBlank()) 0f else textPaint.measureText(label) + 20 * density
     val pillH = 28 * density
     val gap = 5 * density
+    val tailH = (15 * density).toInt().coerceAtLeast(1)
+    val faceTop = if (label.isBlank()) 0f else pillH + gap
     val w = maxOf(pillW.toInt(), pinSize)
-    val h = (pillH + gap + pinSize).toInt()
+    val h = (faceTop + pinSize + tailH).toInt()
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
-    val pillLeft = (w - pillW) / 2f
-    val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.WHITE
+    if (label.isNotBlank()) {
+        val pillLeft = (w - pillW) / 2f
+        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+        }
+        canvas.drawRoundRect(pillLeft, 0f, pillLeft + pillW, pillH, pillH / 2f, pillH / 2f, pillPaint)
+        val baseline = pillH / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(label, w / 2f, baseline, textPaint)
     }
-    canvas.drawRoundRect(pillLeft, 0f, pillLeft + pillW, pillH, pillH / 2f, pillH / 2f, pillPaint)
-    val baseline = pillH / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
-    canvas.drawText(label, w / 2f, baseline, textPaint)
-    val pinTop = pillH + gap
     val pinBmp = if (photo != null) {
         circlePinBitmap(context, photo)
     } else {
         dotPinBitmap(context, pinSize)
     }
-    canvas.drawBitmap(pinBmp, (w - pinBmp.width) / 2f, pinTop, null)
+    val faceLeft = (w - pinBmp.width) / 2f
+    canvas.drawBitmap(pinBmp, faceLeft, faceTop, null)
+    drawPinTail(canvas, faceLeft + pinBmp.width / 2f, faceTop + pinSize, density)
     return BitmapDrawable(context.resources, out)
 }
 
