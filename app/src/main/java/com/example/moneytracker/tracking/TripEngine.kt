@@ -52,6 +52,10 @@ object TripEngine {
     /** Fired once when a trip starts (service publishes the drive event). */
     var onTripStarted: ((lat: Double, lng: Double, at: Long) -> Unit)? = null
 
+    /** True mid-trip (red lights included) — the service pins LIVE tracking. */
+    @Synchronized
+    fun isActive(): Boolean = recording
+
     /**
      * Feeds one location fix through the state machine. Returns a finished
      * [Trip] exactly when a qualifying trip ends, else null.
