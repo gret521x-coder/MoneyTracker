@@ -1,13 +1,16 @@
 package com.example.moneytracker.sync
 
+import android.Manifest
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.location.Location
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.example.moneytracker.MainActivity
 import com.example.moneytracker.data.BudgetEntity
 import com.example.moneytracker.data.MoneyDatabase
@@ -387,6 +390,24 @@ object FamilySync {
                     .removeActivityUpdates(activityPendingIntent(appContext))
             }
         }
+    }
+
+    /**
+     * Restarts the tracker after process death / reboot when the user left
+     * sharing on. Called from UI entry points only — never from the service
+     * itself (that would loop service start -> sync start -> service start).
+     */
+    fun resumeSharingIfEnabled(context: Context) {
+        if (!_sharingEnabled.value) return
+        if (_familyId.value == null) return
+        val fine = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) return
+        LocationShareService.start(context.applicationContext)
     }
 
     private val _moving = MutableStateFlow(false)
@@ -1102,10 +1123,11 @@ object FamilySync {
             _memberNames.value = names
             // Self-heal: if I have this family saved but my uid slipped out of
             // the members array (killed mid-join, failed write), re-add me once.
+            // Also repairs a blank display-name entry.
             if (!membershipRepaired) {
                 membershipRepaired = true
                 val me = currentUid()
-                if (me != null && !members.contains(me)) {
+                if (me != null && (!members.contains(me) || names[me].isNullOrBlank())) {
                     scope.launch {
                         runCatching {
                             familyDoc().update(

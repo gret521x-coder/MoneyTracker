@@ -42,6 +42,8 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         FamilySync.init(application)
+        // The tracker may have died with the process — revive it if left on.
+        FamilySync.resumeSharingIfEnabled(application)
         AlarmPlayer.recoverUnrestoredVolume(application)
         viewModelScope.launch {
             FamilySync.incomingAlarm.collect { alarm ->

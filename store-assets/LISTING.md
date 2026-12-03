@@ -48,6 +48,7 @@ FEATURES
 • Remote kill-switch: stop your own blast mid-ring, screen auto-closes
 • Modern UI: greeting heroes, balance card, donut chart, floating SOS + zoom
 • Bug-hunt: account-switch family leak plugged, payday hardened
+• Stay-alive: tracker auto-resumes on launch + reboot, name repair
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
