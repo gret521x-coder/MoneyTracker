@@ -237,7 +237,7 @@ fun PollsPanel(myUid: String?) {
             items(polls, key = { it.id }) { poll ->
                 PollCard(
                     poll = poll,
-                    myVote = poll.votes[myUid],
+                    myVote = myUid?.let { poll.votes[it] },
                     onVote = { idx ->
                         scope.launch { FamilySync.votePoll(poll.id, idx) }
                     },

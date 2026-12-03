@@ -1174,7 +1174,9 @@ object FamilySync {
                     val data = d.data ?: continue
                     val at = (data["at"] as? Number)?.toLong() ?: 0L
                     if (at > maxAt) maxAt = at
-                    if (lastSeen != 0L && at > lastSeen && (data["open"] as? Boolean ?: true)) {
+                    if (lastSeen != 0L && at > lastSeen && (data["open"] as? Boolean ?: true) &&
+                        (data["by"] as? String) != ownerName().takeIf { it.isNotBlank() }
+                    ) {
                         freshPolls.add(
                             ((data["by"] as? String)?.takeIf { it.isNotBlank() } ?: "Family") to
                                 ((data["question"] as? String ?: "").takeIf { it.isNotBlank() } ?: "New poll")

@@ -106,7 +106,7 @@ fun FamilyScreen(session: SessionViewModel) {
     val latestCheckins = remember(checkins) {
         checkins.filter { System.currentTimeMillis() - it.at < 24 * 3600_000L }
             .groupBy { it.uid }
-            .mapValues { (_, v) -> v.maxBy { it.at } }
+            .mapValues { (_, v) -> v.maxBy { it.at } ?: v.first() }
     }
 
     // Today's persisted trail per member (from saved history).
