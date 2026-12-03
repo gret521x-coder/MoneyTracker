@@ -325,7 +325,6 @@ fun FamilyScreen(session: SessionViewModel) {
     }
 }
 
-@Composable
 private val checkinPresets = listOf(
     "On my way home 🏠",
     "Nasa school na 🎒",
