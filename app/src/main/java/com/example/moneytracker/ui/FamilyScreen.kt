@@ -181,10 +181,22 @@ fun FamilyScreen(session: SessionViewModel) {
 
     // One-shot own position for "X km away" labels.
     LaunchedEffect(familyId) {
+        // Revive the tracker if the system killed it while sharing is on.
+        FamilySync.resumeSharingIfEnabled(context)
         runCatching {
             val loc = LocationServices.getFusedLocationProviderClient(context)
                 .lastLocation.await()
-            if (loc != null) myLatLng = loc.latitude to loc.longitude
+            if (loc != null) {
+                myLatLng = loc.latitude to loc.longitude
+                // Instant refresh: publish the fresh fix right away so pins un-stale on open.
+                if (FamilySync.sharingEnabled.value) {
+                    val speed = if (loc.hasSpeed()) loc.speed else -1f
+                    FamilySync.publishLocation(
+                        loc.latitude, loc.longitude,
+                        FamilySync.deviceBattery(context), speed
+                    )
+                }
+            }
         }
     }
 
@@ -639,14 +651,16 @@ private fun MembersList(
         } else {
             items(memberUids, key = { it }) { uid ->
                 MemberRow(
-                    name = memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Family member",
+                    name = memberNames[uid]?.takeIf { it.isNotBlank() }
+                        ?: locations[uid]?.name?.takeIf { it.isNotBlank() } ?: "Family member",
                     location = locations[uid],
                     photo = photoBitmaps[uid],
                     myLatLng = myLatLng,
                     checkin = latestCheckins[uid],
                     showWake = uid != myUid,
                     blasting = uid == blastingUid,
-                    onWake = { onWake(uid, memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Family member") },
+                    onWake = { onWake(uid, memberNames[uid]?.takeIf { it.isNotBlank() }
+                        ?: locations[uid]?.name?.takeIf { it.isNotBlank() } ?: "Family member") },
                     onFocus = { onFocus(uid) }
                 )
             }
