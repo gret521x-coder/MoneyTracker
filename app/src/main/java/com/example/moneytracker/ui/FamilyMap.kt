@@ -206,6 +206,61 @@ private fun splitGaps(pts: List<TrailPt>, maxGapM: Double, maxGapMs: Long): List
     return segments
 }
 
+/** Members within this distance fuse into one "together" pin. */
+private const val CLUSTER_M = 40.0
+
+/**
+ * Groups member uids whose positions ALL lie within [CLUSTER_M] of each
+ * other (complete linkage — no daisy chains across town).
+ */
+private fun clusterUids(points: Map<String, GeoPoint>): List<List<String>> {
+    val clusters = mutableListOf<MutableList<String>>()
+    for ((uid, pt) in points) {
+        val target = clusters.firstOrNull { c ->
+            c.all { member ->
+                points[member]?.distanceToAsDouble(pt)?.let { it <= CLUSTER_M } == true
+            }
+        }
+        if (target != null) target.add(uid) else clusters.add(mutableListOf(uid))
+    }
+    return clusters
+}
+
+/**
+ * "Together" pin: overlapping photo circles (max 3 faces + a +N badge).
+ * Null photos become purple dots.
+ */
+private fun clusterPinBitmap(context: Context, photos: List<Bitmap?>): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val d = (56 * density).toInt().coerceAtLeast(1)
+    val shown = photos.take(3)
+    val extra = if (photos.size > 3) 1 else 0
+    val slots = shown.size + extra
+    val step = (d * 0.55f).toInt().coerceAtLeast(1)
+    val out = Bitmap.createBitmap(d + step * (slots - 1), d, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    shown.forEachIndexed { i, photo ->
+        val face = if (photo != null) circlePinBitmap(context, photo) else dotPinBitmap(context, d)
+        canvas.drawBitmap(face, (step * i).toFloat(), 0f, paint)
+    }
+    if (extra > 0) {
+        val cx = step * shown.size + d / 2f
+        val cy = d / 2f
+        paint.style = Paint.Style.FILL
+        paint.color = android.graphics.Color.WHITE
+        canvas.drawCircle(cx, cy, d / 2f, paint)
+        paint.color = 0xFF6750A4.toInt()
+        canvas.drawCircle(cx, cy, d / 2f - 3 * density, paint)
+        paint.color = android.graphics.Color.WHITE
+        paint.textSize = 18 * density
+        paint.textAlign = Paint.Align.CENTER
+        val baseline = cy - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText("+${photos.size - 3}", cx, baseline, paint)
+    }
+    return out
+}
+
 /** Circular white-bordered pin bitmap from a square photo bitmap. */
 private fun circlePinBitmap(context: Context, bmp: Bitmap): Bitmap {
     val density = context.resources.displayMetrics.density
@@ -375,6 +430,73 @@ fun FamilyMap(
         }.getOrNull()
     }
 
+    /** Places one pin: solo badge pin, or a fused "together" pin for groups. */
+    fun placeMarker(map: MapView, uids: List<String>) {
+        if (uids.size == 1) {
+            val uid = uids[0]
+            val loc = locations[uid] ?: return
+            val point = GeoPoint(loc.lat, loc.lng)
+            val battery = if (loc.battery in 0..100) " · 🔋${loc.battery}%" else ""
+            val badge = badgePin(uid, loc)
+            val marker = Marker(map).apply {
+                title = names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
+                val winSpeed = if (loc.speedMps >= 0 && loc.activity != "still") {
+                    " ${(loc.speedMps * 3.6f).roundToInt()} km/h"
+                } else ""
+                snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)}$winSpeed · ${timeAgo(loc.updatedAt)}$battery"
+                if (badge != null) {
+                    icon = badge
+                }
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            }
+            animateMarker(map, uid, marker, point)
+            map.overlays.add(marker)
+            return
+        }
+        // Together pin at the centroid with stacked photos.
+        val members = uids.mapNotNull { uid -> locations[uid]?.let { uid to it } }
+        if (members.size < 2) return
+        val center = GeoPoint(
+            members.sumOf { it.second.lat } / members.size,
+            members.sumOf { it.second.lng } / members.size
+        )
+        val key = "together:" + members.map { it.first }.sorted().joinToString("+")
+        val contentKey = key + "|" + members.joinToString(",") { (uid, _) ->
+            photos[uid]?.let { System.identityHashCode(it) } ?: 0
+        }
+        val cached = pinDrawables[key]
+        val icon = if (cached != null && cached.first == contentKey) {
+            cached.second
+        } else {
+            runCatching {
+                BitmapDrawable(
+                    context.resources,
+                    clusterPinBitmap(context, members.map { photos[it.first] })
+                ).also { pinDrawables[key] = contentKey to it }
+            }.getOrNull() ?: return
+        }
+        val displayNames = members.map { (uid, loc) ->
+            names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
+        }
+        val title = if (displayNames.size <= 3) displayNames.joinToString(", ")
+        else displayNames.take(2).joinToString(", ") + " +${displayNames.size - 2}"
+        val acts = members.map { it.second.activity }.distinct()
+        val freshest = members.maxOf { it.second.updatedAt }
+        val snippet = if (acts.size == 1) {
+            "${activityEmoji(acts[0])}${activityLabel(acts[0])} · ${timeAgo(freshest)}"
+        } else {
+            "👥 ${members.size} together · ${timeAgo(freshest)}"
+        }
+        val marker = Marker(map).apply {
+            this.title = title
+            this.snippet = snippet
+            this.icon = icon
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+        }
+        animateMarker(map, key, marker, center)
+        map.overlays.add(marker)
+    }
+
     /** Glide a pin from its last shown spot to the new one. */
     fun animateMarker(map: MapView, uid: String, marker: Marker, target: GeoPoint) {
         animators[uid]?.cancel()
@@ -542,9 +664,11 @@ fun FamilyMap(
                 }
                 map.overlays.removeAll { it is Marker || it is Polyline }
                 val points = mutableListOf<GeoPoint>()
+                val geoByUid = mutableMapOf<String, GeoPoint>()
                 for ((uid, loc) in locations) {
                     val point = GeoPoint(loc.lat, loc.lng)
                     points.add(point)
+                    geoByUid[uid] = point
                     // Breadcrumb trail (session-local): 10 m min spacing kills
                     // GPS jitter; timestamps let rendering split gaps.
                     val trail = trails.getOrPut(uid) { mutableListOf() }
@@ -553,21 +677,10 @@ fun FamilyMap(
                         trail.add(TrailPt(point, loc.updatedAt))
                         while (trail.size > TRAIL_MAX_POINTS) trail.removeAt(0)
                     }
-                    val battery = if (loc.battery in 0..100) " · 🔋${loc.battery}%" else ""
-                    val badge = badgePin(uid, loc)
-                    val marker = Marker(map).apply {
-                        title = names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
-                        val winSpeed = if (loc.speedMps >= 0 && loc.activity != "still") {
-                            " ${(loc.speedMps * 3.6f).roundToInt()} km/h"
-                        } else ""
-                        snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)}$winSpeed · ${timeAgo(loc.updatedAt)}$battery"
-                        if (badge != null) {
-                            icon = badge
-                        }
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                    }
-                    animateMarker(map, uid, marker, point)
-                    map.overlays.add(marker)
+                }
+                // Member pins, fused into "together" pins when close.
+                for (group in clusterUids(geoByUid)) {
+                    placeMarker(map, group)
                 }
                 // Today's persisted trails (from history) under the live session trails.
                 for ((uid, dayTrail) in dayTrails) {
