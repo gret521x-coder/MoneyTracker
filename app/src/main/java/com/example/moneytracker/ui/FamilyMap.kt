@@ -748,6 +748,34 @@ fun FamilyMap(
         }
     }
 
+    // Member traffic: route from the TAPPED member to Work/Home (time-based),
+    // refetched every 3 min as they move. Toggle via the 🚦 button.
+    var trafficOn by remember { mutableStateOf(false) }
+    var memberRoute by remember { mutableStateOf<CommuteRoute?>(null) }
+    var trafficName by remember { mutableStateOf("") }
+    LaunchedEffect(trafficOn, focusSeq, places) {
+        if (!trafficOn) {
+            memberRoute = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            val key = getTomTomKey(context)
+            val f = focus
+            val destEmoji = if (LocalTime.now().hour < 12) "🏢" else "🏠"
+            val ep = pickCommuteEndpoints(places, LocalTime.now().hour)
+            if (key.isNotBlank() && f != null && ep != null && !offlineMode) {
+                fetchCommuteRoute(
+                    f.lat, f.lng, ep.to.lat, ep.to.lng, key, "→ $destEmoji"
+                )?.let {
+                    memberRoute = it
+                    trafficName = (names[f.uid]?.takeIf { n -> n.isNotBlank() }
+                        ?: f.name.ifBlank { "Family" }).split(" ").first().take(12)
+                }
+            }
+            delay(180_000L)
+        }
+    }
+
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -973,6 +1001,35 @@ fun FamilyMap(
                         })
                     }
                 }
+                // Tapped-member traffic line: purple base + same jam overlays.
+                val memberPts = memberRoute?.points ?: emptyList()
+                if (trafficOn && memberPts.size >= 2) {
+                    map.overlays.add(Polyline().apply {
+                        setPoints(memberPts)
+                        outlinePaint.color = android.graphics.Color.WHITE
+                        outlinePaint.strokeWidth = 14f
+                    })
+                    map.overlays.add(Polyline().apply {
+                        setPoints(memberPts)
+                        outlinePaint.color = 0xFF7B1FA2.toInt()
+                        outlinePaint.strokeWidth = 8f
+                    })
+                    for (sec in memberRoute?.sections ?: emptyList()) {
+                        val a = sec.fromIdx.coerceIn(0, memberPts.size - 1)
+                        val b = sec.toIdx.coerceIn(0, memberPts.size - 1)
+                        if (b - a < 1) continue
+                        map.overlays.add(Polyline().apply {
+                            setPoints(memberPts.subList(a, b + 1))
+                            outlinePaint.color = when (sec.magnitude) {
+                                1 -> 0xFFFDD835.toInt()
+                                2 -> 0xFFFB8C00.toInt()
+                                3 -> 0xFFE53935.toInt()
+                                else -> 0xFF9E9E9E.toInt()
+                            }
+                            outlinePaint.strokeWidth = 8f
+                        })
+                    }
+                }
                 map.invalidate()
                 if (focusSeq != lastFocusSeq) {
                     lastFocusSeq = focusSeq
@@ -1046,6 +1103,43 @@ fun FamilyMap(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (trafficOn) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                tonalElevation = 4.dp,
+                modifier = Modifier.clickable {
+                    if (trafficOn) {
+                        trafficOn = false
+                    } else if (getTomTomKey(context).isBlank()) {
+                        Toast.makeText(
+                            context,
+                            "Add your free TomTom key in Account settings",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else if (focus == null) {
+                        Toast.makeText(
+                            context,
+                            "Tap a member below first, then Traffic",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else if (pickCommuteEndpoints(places, LocalTime.now().hour) == null) {
+                        Toast.makeText(
+                            context,
+                            "Save Home + Work places first",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        trafficOn = true
+                    }
+                }
+            ) {
+                Text(
+                    "🚦 Traffic",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
             }
             // Live commute chip: tap to fit the whole route.
             val commuteRoute = commute
@@ -1085,6 +1179,27 @@ fun FamilyMap(
                     ) {
                         Text(
                             "🚗 Traffic key?",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+            // Tapped-member traffic chip: tap to fit their route.
+            val mRoute = memberRoute
+            if (trafficOn && mRoute != null && mRoute.points.size >= 2) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                        tonalElevation = 4.dp,
+                        modifier = Modifier.clickable {
+                            mapRef?.let { fitAll(it, mRoute.points) }
+                        }
+                    ) {
+                        Text(
+                            "🚗 $trafficName ${mRoute.dirLabel} · ~${fmtRouteTime(mRoute.liveSec)}" +
+                                if (mRoute.delaySec >= 120) " (+${mRoute.delaySec / 60} traffic)" else "",
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )

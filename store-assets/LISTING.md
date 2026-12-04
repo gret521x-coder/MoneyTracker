@@ -105,6 +105,7 @@ FEATURES
 • v2.53 Kload prepaid bills: Top-up button with load amount + fee, no due dates
 • v2.54 Kload auto-fee: denomination chips with GCash/Maya fees built in
 • v2.55 live commute line: TomTom traffic Work⇄Home route with jam colors + live ETA
+• v2.56 member traffic button: live route + ETA from any tapped member to Work/Home
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
