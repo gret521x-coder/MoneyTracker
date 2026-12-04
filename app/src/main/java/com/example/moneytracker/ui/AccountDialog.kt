@@ -44,6 +44,8 @@ import android.os.Build
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -168,7 +170,7 @@ fun AccountDialog(
         onDismissRequest = onDismiss,
         title = { Text("Account & family") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (session.configured) {
                     Text(
                         user?.email ?: "Not signed in",

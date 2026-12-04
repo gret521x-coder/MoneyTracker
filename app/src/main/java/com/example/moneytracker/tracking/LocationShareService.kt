@@ -67,7 +67,8 @@ class LocationShareService : Service() {
         }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scopeJob = SupervisorJob()
+    private val scope = CoroutineScope(scopeJob + Dispatchers.IO)
     private data class Fix(val lat: Double, val lng: Double, val time: Long)
     private var lastFix: Fix? = null
 
@@ -295,6 +296,7 @@ class LocationShareService : Service() {
     }
 
     override fun onDestroy() {
+        scopeJob.cancel()
         TripEngine.onTripStarted = null
         runCatching {
             LocationServices.getFusedLocationProviderClient(this)

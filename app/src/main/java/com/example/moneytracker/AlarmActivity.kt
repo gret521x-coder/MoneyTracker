@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.example.moneytracker.sync.FamilySync
 import com.example.moneytracker.tracking.AlarmPlayer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +53,7 @@ import kotlinx.coroutines.launch
  */
 class AlarmActivity : ComponentActivity() {
     private var alarmWatch: Job? = null
+    private val actScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,7 +73,7 @@ class AlarmActivity : ComponentActivity() {
         window.attributes = window.attributes.apply { screenBrightness = 1.0f }
         // Remote cancel / timeout / dismiss elsewhere: no live alarm left,
         // so kill the sound and close this screen by ourselves.
-        alarmWatch = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        alarmWatch = actScope.launch {
             FamilySync.incomingAlarm.collect { alarm ->
                 if (alarm == null) {
                     runOnUiThread {
@@ -99,6 +101,7 @@ class AlarmActivity : ComponentActivity() {
     override fun onDestroy() {
         alarmWatch?.cancel()
         alarmWatch = null
+        actScope.cancel()
         super.onDestroy()
     }
 }

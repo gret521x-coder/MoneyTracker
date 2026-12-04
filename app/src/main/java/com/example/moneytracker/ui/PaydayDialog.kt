@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.moneytracker.money.PaySchedule
 import com.example.moneytracker.money.PaySettings
+import com.example.moneytracker.money.formatPayday
 import java.time.LocalDate
 
 private fun chipLabel(s: PaySchedule): String = when (s) {
@@ -68,8 +69,11 @@ fun PaydayDialog(
                     )
                 }
                 if (schedule == PaySchedule.BIWEEKLY) {
+                    val kept = current?.takeIf { it.schedule == PaySchedule.BIWEEKLY }
                     Text(
-                        "Uses today as the anchor — every 2 weeks from now.",
+                        kept?.let {
+                            "Anchor kept: ${formatPayday(LocalDate.ofEpochDay(it.anchorEpochDay))} — every 2 weeks from then."
+                        } ?: "Uses today as the anchor — every 2 weeks from now.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -79,7 +83,11 @@ fun PaydayDialog(
             Button(
                 enabled = schedule != PaySchedule.MONTHLY || day != null,
                 onClick = {
-                    onSave(PaySettings(schedule, day ?: 15, LocalDate.now().toEpochDay()))
+                    // Keep the anchor when the schedule didn't change — re-saving
+                    // must not silently shift every future biweekly payday.
+                    val anchor = current?.takeIf { it.schedule == schedule }?.anchorEpochDay
+                        ?: LocalDate.now().toEpochDay()
+                    onSave(PaySettings(schedule, day ?: 15, anchor))
                 }
             ) {
                 Text("Save")

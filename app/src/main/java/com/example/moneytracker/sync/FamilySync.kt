@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
 import java.time.YearMonth
@@ -185,6 +184,7 @@ object FamilySync {
     private const val KEY_LAST_POLL = "last_poll_at"
     private const val KEY_LAST_EVENTN = "last_event_notif_day"
     private const val KEY_ALARM_DONE = "alarm_done_id"
+    private const val KEY_LAST_FAMILY = "last_family_code"
 
     private lateinit var app: Application
     private lateinit var dao: MoneyDao
@@ -390,17 +390,27 @@ object FamilySync {
         repeat(5) {
             val code = generateCode()
             val ref = Firebase.firestore.collection("families").document(code)
-            val doc = ref.get().await()
-            if (!doc.exists()) {
-                ref.set(
-                    mapOf(
-                        "code" to code,
-                        "members" to listOf(uid),
-                        "memberNames" to mapOf(uid to ownerName()),
-                        "createdAt" to System.currentTimeMillis(),
-                        "createdBy" to uid
-                    )
-                ).await()
+            // Transactional claim: two phones racing the same code can't both win.
+            val claimed = runCatching {
+                Firebase.firestore.runTransaction { tr ->
+                    if (tr.get(ref).exists()) false
+                    else {
+                        tr.set(
+                            ref,
+                            mapOf(
+                                "code" to code,
+                                "members" to listOf(uid),
+                                "memberNames" to mapOf(uid to ownerName()),
+                                "createdAt" to System.currentTimeMillis(),
+                                "createdBy" to uid
+                            )
+                        )
+                        true
+                    }
+                }.await()
+            }.getOrDefault(false)
+            if (claimed) {
+                if (isFamilySwitch(code)) wipeSyncedLocal()
                 saveFamily(code)
                 start()
                 return code
@@ -423,14 +433,36 @@ object FamilySync {
                 "memberNames.$uid" to ownerName()
             )
         ).await()
+        if (isFamilySwitch(normalized)) wipeSyncedLocal()
         saveFamily(normalized)
         start()
         return normalized
     }
 
     private fun saveFamily(code: String) {
-        prefs().edit().putString(KEY_FAMILY, code).apply()
+        prefs().edit().putString(KEY_FAMILY, code).putString(KEY_LAST_FAMILY, code).apply()
         _familyId.value = code
+    }
+
+    /**
+     * Wipes locally synced rows (they belong to the previous family and
+     * would otherwise upload into the new one). Offline-created rows with
+     * no remoteId are yours — they stay and merge into the new wallet.
+     */
+    private suspend fun wipeSyncedLocal() {
+        val knownBudgets = getKnownBudgets()
+        runCatching {
+            dao.getAllOnce().filter { it.remoteId.isNotBlank() }
+                .forEach { dao.deleteTransaction(it.id) }
+            knownBudgets.forEach { dao.deleteBudget(it) }
+        }
+        prefs().edit().remove(KEY_KNOWN_TX).remove(KEY_KNOWN_BUDGET).remove(KEY_PENDING).apply()
+    }
+
+    /** True when [code] differs from the last family on this phone. */
+    private fun isFamilySwitch(code: String): Boolean {
+        val last = prefs().getString(KEY_LAST_FAMILY, null)
+        return last != null && last != code
     }
 
     fun leaveFamily() {
@@ -570,7 +602,10 @@ object FamilySync {
                 "speed" to speedMps,
                 "updatedAt" to System.currentTimeMillis()
             )
-            if (activityOverride != null) data["activity"] = activityOverride
+            if (activityOverride != null) {
+                data["activity"] = activityOverride
+                lastActivityName = activityOverride
+            }
             locationsCol().document(uid).set(data, SetOptions.merge()).await()
         }
         writeHistoryPoint(uid, lat, lng, battery, accuracyM)
@@ -869,7 +904,7 @@ object FamilySync {
     /** Queues a meta-pot write for replay on reconnect (replaces older queued value). */
     private fun queueMeta(pot: String, amount: Long) {
         getPending().filter { it.startsWith("m:$pot=") }.forEach { removePending(it) }
-        addPending("m:$pot=$amount")
+        addPending("m:$pot=$amount@${System.currentTimeMillis()}")
     }
 
     /**
@@ -936,31 +971,56 @@ object FamilySync {
     }
 
     /**
-     * Moves the pot by delta (transfers). Clamped at zero. Waits briefly for
-     * the cloud value first so a fresh install can't overwrite the pot with
-     * local zero + delta.
+     * Atomic pot move via a Firestore transaction: the server value is read
+     * and written in one step, so two phones adjusting at once both land
+     * (no more read-modify-write race). Clamped at zero. Offline: applies
+     * locally and queues for replay.
      */
-    suspend fun adjustSavings(deltaCentavos: Long): Boolean {
-        if (ready()) {
-            runCatching {
-                withTimeout(8000L) { savingsLoaded.first { it } }
-            }
+    private suspend fun adjustPot(
+        pot: String,
+        delta: Long,
+        local: () -> Long,
+        setLocal: (Long) -> Unit
+    ): Boolean {
+        if (delta == 0L) return true
+        if (!ready()) {
+            val v = (local() + delta).coerceAtLeast(0L)
+            setLocal(v)
+            queueMeta(pot, v)
+            return false
         }
-        return setSavings(_savings.value + deltaCentavos)
+        val ref = metaCol().document(pot)
+        val now = System.currentTimeMillis()
+        val result = runCatching {
+            Firebase.firestore.runTransaction { tr ->
+                val cur = tr.get(ref).getLong("amount") ?: local()
+                val new = (cur + delta).coerceAtLeast(0L)
+                tr.set(
+                    ref,
+                    mapOf("amount" to new, "updatedAt" to now, "by" to ownerName()),
+                    SetOptions.merge()
+                )
+                new
+            }.await()
+        }.getOrNull()
+        return if (result != null) {
+            setLocal(result)
+            true
+        } else {
+            val v = (local() + delta).coerceAtLeast(0L)
+            setLocal(v)
+            queueMeta(pot, v)
+            false
+        }
     }
 
-    /**
-     * Moves the loanable figure by delta (one-way take-loan transfers).
-     * Clamped at zero. Same fresh-install guard as the savings pot.
-     */
-    suspend fun adjustLoanable(deltaCentavos: Long): Boolean {
-        if (ready()) {
-            runCatching {
-                withTimeout(8000L) { loanableLoaded.first { it } }
-            }
-        }
-        return setLoanable(_loanable.value + deltaCentavos)
-    }
+    /** Moves the savings pot by delta (transfers). Clamped at zero. */
+    suspend fun adjustSavings(deltaCentavos: Long): Boolean =
+        adjustPot("savings", deltaCentavos, { _savings.value }, { _savings.value = it })
+
+    /** Moves the loanable figure by delta (take-loan transfers). Clamped at zero. */
+    suspend fun adjustLoanable(deltaCentavos: Long): Boolean =
+        adjustPot("loanable", deltaCentavos, { _loanable.value }, { _loanable.value = it })
 
     /** Sets the owed-loan total. Never touches balance directly — repay/take transactions do. */
     suspend fun setLoaned(amountCentavos: Long): Boolean {
@@ -982,24 +1042,24 @@ object FamilySync {
         }.isSuccess
     }
 
-    /**
-     * Moves the owed total by delta (take/repay). Clamped at zero. Same
-     * fresh-install guard as the other pots.
-     */
-    suspend fun adjustLoaned(deltaCentavos: Long): Boolean {
-        if (ready()) {
-            runCatching {
-                withTimeout(8000L) { loanedLoaded.first { it } }
-            }
-        }
-        return setLoaned(_loaned.value + deltaCentavos)
-    }
+    /** Moves the owed total by delta (take/repay). Clamped at zero. */
+    suspend fun adjustLoaned(deltaCentavos: Long): Boolean =
+        adjustPot("loaned", deltaCentavos, { _loaned.value }, { _loaned.value = it })
 
     suspend fun markBillPaid(id: String): Boolean {
         if (!ready()) return false
         return runCatching {
             billsCol().document(id)
                 .update("lastPaidMonth", YearMonth.now().toString()).await()
+        }.isSuccess
+    }
+
+    /** Marks a bill paid through a specific month (catch-up safe). */
+    suspend fun markBillPaidThrough(id: String, month: String): Boolean {
+        if (!ready()) return false
+        return runCatching {
+            billsCol().document(id)
+                .update("lastPaidMonth", month).await()
         }.isSuccess
     }
 
@@ -1111,9 +1171,10 @@ object FamilySync {
     private fun checkEventSoon(events: List<FamilyEvent>) {
         val today = LocalDate.now().toEpochDay()
         val p = prefs()
-        if (p.getLong(KEY_LAST_EVENTN, -1L) == today) return
-        p.edit().putLong(KEY_LAST_EVENTN, today).apply()
         events.filter { it.epochDay in today..today + 2 }.take(3).forEach { e ->
+            val key = "eventn_${e.id}_${e.epochDay}"
+            if (p.getBoolean(key, false)) return@forEach
+            p.edit().putBoolean(key, true).apply()
             val whenText = when ((e.epochDay - today).toInt()) {
                 0 -> "today"
                 1 -> "tomorrow"
@@ -1157,6 +1218,7 @@ object FamilySync {
                     "options" to options,
                     "votes" to emptyMap<String, Int>(),
                     "by" to ownerName(),
+                    "byUid" to (currentUid() ?: ""),
                     "open" to true,
                     "at" to System.currentTimeMillis()
                 )
@@ -1764,14 +1826,24 @@ object FamilySync {
         }
         scope.launch {
             for (key in getPending().filter { it.startsWith("m:") }) {
-                val amt = key.substringAfter("=").toLongOrNull()
-                val ok = when {
-                    amt == null -> true
-                    key.startsWith("m:savings=") -> setSavings(amt)
-                    key.startsWith("m:loanable=") -> setLoanable(amt)
-                    key.startsWith("m:opening=") -> setOpening(amt)
-                    key.startsWith("m:loaned=") -> setLoaned(amt)
-                    else -> true
+                val amt = key.substringAfter("=").substringBefore("@").toLongOrNull()
+                val queuedAt = key.substringAfter("@", "").toLongOrNull() ?: 0L
+                val pot = listOf("savings", "loanable", "opening", "loaned")
+                    .firstOrNull { key.startsWith("m:$it=") }
+                var ok = true
+                if (pot != null && amt != null) {
+                    // Never let a stale offline edit clobber a newer cloud value.
+                    val remoteTs = runCatching {
+                        metaCol().document(pot).get().await().getLong("updatedAt")
+                    }.getOrNull() ?: 0L
+                    ok = if (remoteTs > queuedAt) {
+                        true
+                    } else when (pot) {
+                        "savings" -> setSavings(amt)
+                        "loanable" -> setLoanable(amt)
+                        "opening" -> setOpening(amt)
+                        else -> setLoaned(amt)
+                    }
                 }
                 if (ok) removePending(key)
             }
@@ -1859,9 +1931,10 @@ object FamilySync {
                     val data = d.data ?: continue
                     val at = (data["at"] as? Number)?.toLong() ?: 0L
                     if (at > maxAt) maxAt = at
-                    if (lastSeen != 0L && at > lastSeen && (data["open"] as? Boolean ?: true) &&
-                        (data["by"] as? String) != ownerName().takeIf { it.isNotBlank() }
-                    ) {
+                    // Own polls never notify (uid match; name fallback for old polls).
+                    val fromMe = (data["byUid"] as? String)?.takeIf { it.isNotBlank() }?.let { it == me }
+                        ?: ((data["by"] as? String) == ownerName().takeIf { it.isNotBlank() })
+                    if (lastSeen != 0L && at > lastSeen && (data["open"] as? Boolean ?: true) && !fromMe) {
                         freshPolls.add(
                             ((data["by"] as? String)?.takeIf { it.isNotBlank() } ?: "Family") to
                                 ((data["question"] as? String ?: "").takeIf { it.isNotBlank() } ?: "New poll")
@@ -2032,8 +2105,11 @@ object FamilySync {
         for (key in getPending().filter { it.startsWith("b:") }) {
             val month = key.removePrefix("b:")
             val ok = runCatching { budgetCol().document(month).delete().await() }.isSuccess
-            if (!ok) addPending("b:$month")
-            removeKnownBudget(month)
+            if (ok) {
+                removePending(key)
+                removeKnownBudget(month)
+                mutable.remove(month)
+            }
         }
         for (month in getKnownBudgets() - mutable.keys) {
             dao.deleteBudget(month)
