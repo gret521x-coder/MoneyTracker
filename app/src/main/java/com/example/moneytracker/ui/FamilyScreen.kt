@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -121,6 +122,7 @@ fun FamilyScreen(session: SessionViewModel) {
     var wakeStopBusy by remember { mutableStateOf(false) }
     var myLatLng by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var subTab by remember { mutableIntStateOf(0) } // 0 Members, 1 History, 2 Places, 3 Events, 4 Stats, 5 Polls
+    var renameName by remember { mutableStateOf<String?>(null) }
 
     fun hasLocationPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -431,7 +433,8 @@ fun FamilyScreen(session: SessionViewModel) {
                         focusPoint = null
                         focusUid = uid
                         focusSeq++
-                    }
+                    },
+                    onRename = { renameName = it }
                 )
                 1 -> HistoryPanel(
                     memberUids = memberUids,
@@ -466,6 +469,48 @@ fun FamilyScreen(session: SessionViewModel) {
                 else -> PollsPanel(myUid = me?.uid)
             }
         }
+    }
+    if (renameName != null) {
+        var newName by remember(renameName) { mutableStateOf(renameName!!) }
+        AlertDialog(
+            onDismissRequest = { renameName = null },
+            title = { Text("Your display name") },
+            text = {
+                Column {
+                    Text(
+                        "Everyone in the family will see this.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it.take(30) },
+                        label = { Text("Name") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = newName.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            val ok = FamilySync.renameMember(newName)
+                            Toast.makeText(
+                                context,
+                                if (ok) "Name updated ✓" else "Couldn't save — check connection",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            if (ok) renameName = null
+                        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameName = null }) { Text("Cancel") }
+            }
+        )
     }
     val pending = pendingPlace
     if (pending != null) {
@@ -635,7 +680,6 @@ fun FamilyScreen(session: SessionViewModel) {
 
 private val checkinPresets = listOf(
     "On my way home 🏠",
-    "Nasa school na 🎒",
     "Nasa work na 💼",
     "OTW 🚗",
     "Traffic 😩"
@@ -654,7 +698,8 @@ private fun MembersList(
     blastingUid: String?,
     onCheckin: (String) -> Unit,
     onWake: (String, String) -> Unit,
-    onFocus: (String) -> Unit
+    onFocus: (String) -> Unit,
+    onRename: (String) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -691,18 +736,20 @@ private fun MembersList(
             item { Text("No members yet.") }
         } else {
             items(memberUids, key = { it }) { uid ->
+                val displayName = memberNames[uid]?.takeIf { it.isNotBlank() }
+                    ?: locations[uid]?.name?.takeIf { it.isNotBlank() } ?: "Family member"
                 MemberRow(
-                    name = memberNames[uid]?.takeIf { it.isNotBlank() }
-                        ?: locations[uid]?.name?.takeIf { it.isNotBlank() } ?: "Family member",
+                    name = displayName,
                     location = locations[uid],
                     photo = photoBitmaps[uid],
                     myLatLng = myLatLng,
                     checkin = latestCheckins[uid],
                     showWake = uid != myUid,
                     blasting = uid == blastingUid,
-                    onWake = { onWake(uid, memberNames[uid]?.takeIf { it.isNotBlank() }
-                        ?: locations[uid]?.name?.takeIf { it.isNotBlank() } ?: "Family member") },
-                    onFocus = { onFocus(uid) }
+                    onWake = { onWake(uid, displayName) },
+                    onFocus = { onFocus(uid) },
+                    canRename = uid == myUid,
+                    onRename = { onRename(displayName) }
                 )
             }
         }
@@ -719,7 +766,9 @@ private fun MemberRow(
     showWake: Boolean,
     blasting: Boolean,
     onWake: () -> Unit,
-    onFocus: () -> Unit
+    onFocus: () -> Unit,
+    canRename: Boolean,
+    onRename: () -> Unit
 ) {
     val context = LocalContext.current
     Card(
@@ -735,7 +784,25 @@ private fun MemberRow(
             Avatar(name = name, photo = photo, sizeDp = 48)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(name, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (canRename) {
+                        IconButton(
+                            onClick = onRename,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Edit,
+                                contentDescription = "Rename",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
                 if (location == null) {
                     Spacer(Modifier.height(2.dp))
                     Text(

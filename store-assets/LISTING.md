@@ -78,6 +78,7 @@ FEATURES
 • Savings pot beside balance: editable, independent, two-way transfers with history trail
 • Transfer polish: clear direction labels, transfer edit chip, Savings filter, fresh-install pot guard, AI knows savings
 • SOS button moves to the top bar beside themes (map overlay removed)
+• Member rename: pencil beside your name, syncs to the whole family; school check-in retired
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
