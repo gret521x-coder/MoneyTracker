@@ -80,6 +80,10 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import com.example.moneytracker.sync.Checkin
 import com.example.moneytracker.sync.FamilySync
+import com.example.moneytracker.traffic.getHomePlaceId
+import com.example.moneytracker.traffic.getWorkPlaceId
+import com.example.moneytracker.traffic.saveHomePlaceId
+import com.example.moneytracker.traffic.saveWorkPlaceId
 import com.example.moneytracker.sync.DriveEvent
 import com.example.moneytracker.sync.HistoryPoint
 import com.example.moneytracker.sync.Trip
@@ -1247,6 +1251,8 @@ private fun PlacesPanel(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showForm by remember { mutableStateOf(false) }
+    var homeId by remember { mutableStateOf(getHomePlaceId(context)) }
+    var workId by remember { mutableStateOf(getWorkPlaceId(context)) }
     var name by remember { mutableStateOf("") }
     var radius by remember { mutableIntStateOf(200) }
     var saving by remember { mutableStateOf(false) }
@@ -1258,7 +1264,7 @@ private fun PlacesPanel(
     ) {
         item {
             Text(
-                "Long-press the map to pin a place anywhere · tap one to fly there. Arrivals notify the family — keep sharing ON.",
+                "Long-press the map to pin a place anywhere · tap one to fly there. Arrivals notify the family — keep sharing ON. Tag 🏠 Home + 🏢 Work for the traffic line.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1289,12 +1295,40 @@ private fun PlacesPanel(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = homeId == place.id,
+                                onClick = {
+                                    homeId = if (homeId == place.id) "" else place.id
+                                    saveHomePlaceId(context, homeId)
+                                },
+                                label = { Text("🏠 Home") }
+                            )
+                            FilterChip(
+                                selected = workId == place.id,
+                                onClick = {
+                                    workId = if (workId == place.id) "" else place.id
+                                    saveWorkPlaceId(context, workId)
+                                },
+                                label = { Text("🏢 Work") }
+                            )
+                        }
                     }
                     IconButton(
                         onClick = {
                             scope.launch {
                                 val ok = FamilySync.deletePlace(place.id)
-                                if (!ok) {
+                                if (ok) {
+                                    if (homeId == place.id) {
+                                        homeId = ""
+                                        saveHomePlaceId(context, "")
+                                    }
+                                    if (workId == place.id) {
+                                        workId = ""
+                                        saveWorkPlaceId(context, "")
+                                    }
+                                } else {
                                     Toast.makeText(context, "Delete failed \u2014 check connection & rules", Toast.LENGTH_SHORT).show()
                                 }
                             }

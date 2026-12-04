@@ -11,6 +11,8 @@ import java.net.URL
 
 private const val PREFS = "commute_traffic"
 private const val KEY_TOMTOM = "tomtom_key"
+private const val KEY_HOME = "home_place_id"
+private const val KEY_WORK = "work_place_id"
 
 /** Free key from developer.tomtom.com — stored on this phone only. */
 fun getTomTomKey(context: Context): String =
@@ -25,6 +27,27 @@ fun saveTomTomKey(context: Context, key: String) {
 fun clearTomTomKey(context: Context) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .edit().remove(KEY_TOMTOM).apply()
+}
+
+/** Places-tab tags: which saved place is Home / Work for the traffic line. */
+fun getHomePlaceId(context: Context): String =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(KEY_HOME, "") ?: ""
+
+fun saveHomePlaceId(context: Context, id: String) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        .apply { if (id.isBlank()) remove(KEY_HOME) else putString(KEY_HOME, id) }
+        .apply()
+}
+
+fun getWorkPlaceId(context: Context): String =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(KEY_WORK, "") ?: ""
+
+fun saveWorkPlaceId(context: Context, id: String) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        .apply { if (id.isBlank()) remove(KEY_WORK) else putString(KEY_WORK, id) }
+        .apply()
 }
 
 /** Live-traffic slice of the route: point range + jam size 1-4. */
@@ -50,15 +73,23 @@ data class CommuteEndpoints(
  * Reads Work/Home from saved places by name. Mornings (before noon) run
  * Home→Work, afternoons/evenings run Work→Home.
  */
-fun pickCommuteEndpoints(places: List<Place>, hour: Int): CommuteEndpoints? {
-    val home = places.firstOrNull { p ->
-        val n = p.name.lowercase()
-        "home" in n || "house" in n || "bahay" in n
-    } ?: return null
-    val work = places.firstOrNull { p ->
-        val n = p.name.lowercase()
-        "work" in n || "office" in n || "opisina" in n
-    } ?: return null
+fun pickCommuteEndpoints(
+    places: List<Place>,
+    hour: Int,
+    homeId: String = "",
+    workId: String = ""
+): CommuteEndpoints? {
+    // Explicit tags win (Places tab chips); name-guessing is the fallback.
+    val home = places.firstOrNull { homeId.isNotBlank() && it.id == homeId }
+        ?: places.firstOrNull { p ->
+            val n = p.name.lowercase()
+            "home" in n || "house" in n || "bahay" in n
+        } ?: return null
+    val work = places.firstOrNull { workId.isNotBlank() && it.id == workId }
+        ?: places.firstOrNull { p ->
+            val n = p.name.lowercase()
+            "work" in n || "office" in n || "opisina" in n
+        } ?: return null
     return if (hour < 12) {
         CommuteEndpoints(home, work, "🏠→🏢", "${home.id}>${work.id}")
     } else {

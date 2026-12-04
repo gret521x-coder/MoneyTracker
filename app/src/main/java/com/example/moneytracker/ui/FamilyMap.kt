@@ -62,7 +62,9 @@ import com.example.moneytracker.traffic.CommuteRoute
 import com.example.moneytracker.traffic.fetchCommuteRoute
 import com.example.moneytracker.traffic.fmtRouteDist
 import com.example.moneytracker.traffic.fmtRouteTime
+import com.example.moneytracker.traffic.getHomePlaceId
 import com.example.moneytracker.traffic.getTomTomKey
+import com.example.moneytracker.traffic.getWorkPlaceId
 import com.example.moneytracker.traffic.pickCommuteEndpoints
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -728,7 +730,10 @@ fun FamilyMap(
         var lastAt = 0L
         while (true) {
             val key = getTomTomKey(context)
-            val ep = pickCommuteEndpoints(places, LocalTime.now().hour)
+            val ep = pickCommuteEndpoints(
+                places, LocalTime.now().hour,
+                getHomePlaceId(context), getWorkPlaceId(context)
+            )
             if (key.isBlank() || ep == null || offlineMode) {
                 if (commute != null && (key.isBlank() || ep == null)) commute = null
                 lastKey = key
@@ -762,7 +767,10 @@ fun FamilyMap(
             val key = getTomTomKey(context)
             val f = focus
             val destEmoji = if (LocalTime.now().hour < 12) "🏢" else "🏠"
-            val ep = pickCommuteEndpoints(places, LocalTime.now().hour)
+            val ep = pickCommuteEndpoints(
+                places, LocalTime.now().hour,
+                getHomePlaceId(context), getWorkPlaceId(context)
+            )
             if (key.isNotBlank() && f != null && ep != null && !offlineMode) {
                 fetchCommuteRoute(
                     f.lat, f.lng, ep.to.lat, ep.to.lng, key, "→ $destEmoji"
@@ -1123,10 +1131,14 @@ fun FamilyMap(
                             "Tap a member below first, then Traffic",
                             Toast.LENGTH_LONG
                         ).show()
-                    } else if (pickCommuteEndpoints(places, LocalTime.now().hour) == null) {
+                    } else if (pickCommuteEndpoints(
+                            places, LocalTime.now().hour,
+                            getHomePlaceId(context), getWorkPlaceId(context)
+                        ) == null
+                    ) {
                         Toast.makeText(
                             context,
-                            "Save Home + Work places first",
+                            "Tag Home + Work in the Places tab",
                             Toast.LENGTH_LONG
                         ).show()
                     } else {
@@ -1162,7 +1174,10 @@ fun FamilyMap(
                     }
                 }
             } else if (!offlineMode && getTomTomKey(context).isBlank() &&
-                pickCommuteEndpoints(places, LocalTime.now().hour) != null
+                pickCommuteEndpoints(
+                    places, LocalTime.now().hour,
+                    getHomePlaceId(context), getWorkPlaceId(context)
+                ) != null
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
