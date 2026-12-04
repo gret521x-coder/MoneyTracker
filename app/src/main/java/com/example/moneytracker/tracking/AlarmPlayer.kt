@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.audiofx.LoudnessEnhancer
@@ -373,7 +374,44 @@ object AlarmPlayer {
             val aVol = audio.getStreamVolume(AudioManager.STREAM_ALARM)
             val mMax = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             val mVol = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-            "Ringer:$ringer · DND:$dnd · Alarm:$aVol/$aMax · Music:$mVol/$mMax · playing:${isPlaying()}"
+            val outDev = runCatching {
+                if (Build.VERSION.SDK_INT < 23) "?"
+                else audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).mapNotNull {
+                    when (it.type) {
+                        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+                        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "earpiece"
+                        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "BT"
+                        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BT-sco"
+                        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "wired"
+                        AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC -> "hdmi"
+                        AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "usb"
+                        AudioDeviceInfo.TYPE_HEARING_AID -> "hearing-aid"
+                        else -> null
+                    }
+                }.distinct().take(3).joinToString("+").ifBlank { "?" }
+            }.getOrDefault("?")
+            "Ringer:$ringer · DND:$dnd · Out:$outDev · Alarm:$aVol/$aMax · Music:$mVol/$mMax · playing:${isPlaying()}"
         }.getOrDefault("audio unavailable")
+    }
+
+    /** One-shot system alarm sound: the differential-diagnosis beep. */
+    private var sysBeep: android.media.Ringtone? = null
+
+    fun playSystemBeep(ctx: Context) {
+        runCatching { sysBeep?.stop() }
+        runCatching {
+            val appCtx = ctx.applicationContext
+            val rm = android.media.RingtoneManager
+            val uri = rm.getDefaultUri(rm.TYPE_ALARM)
+                ?: rm.getDefaultUri(rm.TYPE_NOTIFICATION)
+                ?: rm.getDefaultUri(rm.TYPE_RINGTONE)
+                ?: return
+            sysBeep = rm.getRingtone(appCtx, uri)?.also { it.play() }
+        }
+    }
+
+    fun stopSystemBeep() {
+        runCatching { sysBeep?.stop() }
+        sysBeep = null
     }
 }
