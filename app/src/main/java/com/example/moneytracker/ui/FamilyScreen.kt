@@ -42,7 +42,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -114,8 +113,6 @@ fun FamilyScreen(session: SessionViewModel) {
     var placeRadius by remember { mutableIntStateOf(200) }
     var placeSaving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var showSosConfirm by remember { mutableStateOf(false) }
-    var sosBusy by remember { mutableStateOf(false) }
     var wakeTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var wakeSound by remember { mutableStateOf("siren") }
     var wakeBusy by remember { mutableStateOf(false) }
@@ -342,16 +339,6 @@ fun FamilyScreen(session: SessionViewModel) {
                 modifier = Modifier.fillMaxSize()
                 )
             }
-            ExtendedFloatingActionButton(
-                onClick = { showSosConfirm = true },
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp)
-            ) {
-                Text("🆘 SOS")
-            }
             if (tripRoute.isNotEmpty()) {
                 AssistChip(
                     onClick = {
@@ -479,44 +466,6 @@ fun FamilyScreen(session: SessionViewModel) {
                 else -> PollsPanel(myUid = me?.uid)
             }
         }
-    }
-    if (showSosConfirm) {
-        AlertDialog(
-            onDismissRequest = { if (!sosBusy) showSosConfirm = false },
-            title = { Text("Send SOS?") },
-            text = { Text("This alerts ALL family members with your current location. Only for real emergencies.") },
-            confirmButton = {
-                Button(
-                    enabled = !sosBusy,
-                    onClick = {
-                        scope.launch {
-                            sosBusy = true
-                            runCatching {
-                                val loc = LocationServices.getFusedLocationProviderClient(context)
-                                    .lastLocation.await()
-                                    ?: throw IllegalStateException("No location yet — turn sharing on first")
-                                val ok = FamilySync.sendSos(
-                                    loc.latitude, loc.longitude, FamilySync.deviceBattery(context)
-                                )
-                                if (!ok) throw IllegalStateException("Send failed — check connection & rules")
-                                Toast.makeText(context, "SOS sent to family", Toast.LENGTH_SHORT).show()
-                                showSosConfirm = false
-                            }.onFailure {
-                                Toast.makeText(context, it.message ?: "SOS failed", Toast.LENGTH_SHORT).show()
-                            }
-                            sosBusy = false
-                        }
-                    }
-                ) {
-                    Text(if (sosBusy) "Sending…" else "Send SOS")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSosConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
     val pending = pendingPlace
     if (pending != null) {
