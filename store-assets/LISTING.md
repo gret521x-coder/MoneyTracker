@@ -85,6 +85,7 @@ FEATURES
 • One-way Loan → Balance transfers with history, overdraft guard, and Loan filter
 • Money editor: set Balance/Savings/Loanable directly (pre-filled); Transfer shows all three; Reset money data in Account
 • Loans card: Loaned tracker + Take/Repay flows; 4-field money editor
+• 3D card flip: fronts show figures, backs hold the action buttons
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
