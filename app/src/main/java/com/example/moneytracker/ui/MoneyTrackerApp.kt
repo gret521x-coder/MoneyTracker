@@ -1103,7 +1103,7 @@ private fun Dashboard(
                                 .clickable { onEditLoanable() }
                         ) {
                             Text(
-                                "Loanable",
+                                "Credits",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -2064,7 +2064,7 @@ private fun MoneyEditDialog(
                 OutlinedTextField(
                     value = loanText,
                     onValueChange = { loanText = it },
-                    label = { Text("Loanable") },
+                    label = { Text("Credits") },
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = loanText.isNotBlank() && pLoan == null,
@@ -2136,7 +2136,7 @@ private fun TransferDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Loanable ${money(loanable)} · Loaned ${money(loaned)}",
+                    "Credits ${money(loanable)} · Loaned ${money(loaned)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2204,7 +2204,7 @@ private fun TransferDialog(
                     when (mode) {
                         0 -> "Balance ${money(balance)} → Savings"
                         1 -> "Savings ${money(savings)} → Balance"
-                        2 -> "Loanable ${money(loanable)} → Balance"
+                        2 -> "Credits ${money(loanable)} → Balance"
                         else -> if (repayFromSavings) "Savings ${money(savings)} → Loan (owe ${money(loaned)})"
                         else "Balance ${money(balance)} → Loan (owe ${money(loaned)})"
                     },

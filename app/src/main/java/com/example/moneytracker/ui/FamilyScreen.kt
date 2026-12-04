@@ -413,6 +413,7 @@ fun FamilyScreen(session: SessionViewModel) {
                     }?.first,
                     memberNames = memberNames,
                     locations = locations,
+                    places = places,
                     photoBitmaps = photoBitmaps,
                     myLatLng = myLatLng,
                     latestCheckins = latestCheckins,
@@ -724,6 +725,7 @@ private fun MembersList(
     memberUids: List<String>,
     memberNames: Map<String, String>,
     locations: Map<String, MemberLocation>,
+    places: List<Place>,
     photoBitmaps: Map<String, Bitmap>,
     myLatLng: Pair<Double, Double>?,
     latestCheckins: Map<String, Checkin>,
@@ -771,12 +773,19 @@ private fun MembersList(
             items(memberUids, key = { it }) { uid ->
                 val displayName = memberNames[uid]?.takeIf { it.isNotBlank() }
                     ?: locations[uid]?.name?.takeIf { it.isNotBlank() } ?: "Family member"
+                val atPlace = locations[uid]?.let { loc ->
+                    places.firstOrNull { p ->
+                        p.radius > 0 && GeoPoint(loc.lat, loc.lng)
+                            .distanceToAsDouble(GeoPoint(p.lat, p.lng)) <= p.radius
+                    }?.name?.takeIf { it.isNotBlank() }
+                }
                 MemberRow(
                     name = displayName,
                     location = locations[uid],
                     photo = photoBitmaps[uid],
                     myLatLng = myLatLng,
                     checkin = latestCheckins[uid],
+                    currentPlace = atPlace,
                     showWake = uid != myUid,
                     blasting = uid == blastingUid,
                     onWake = { onWake(uid, displayName) },
@@ -796,6 +805,7 @@ private fun MemberRow(
     photo: Bitmap?,
     myLatLng: Pair<Double, Double>?,
     checkin: Checkin?,
+    currentPlace: String?,
     showWake: Boolean,
     blasting: Boolean,
     onWake: () -> Unit,
@@ -847,13 +857,14 @@ private fun MemberRow(
                     Spacer(Modifier.height(2.dp))
                     val live = System.currentTimeMillis() - location.updatedAt < 60_000L
                     val speedKmh = if (location.speedMps >= 0) (location.speedMps * 3.6f).roundToInt() else -1
-                    val speedBit = if (speedKmh >= 0 && (live || location.activity != "still")) {
+                    val act = effectiveActivity(location.activity, location.speedMps)
+                    val speedBit = if (speedKmh >= 0 && (live || act != "still")) {
                         " · $speedKmh km/h"
                     } else ""
                     val statusLine = if (live) {
-                        "🟢 Live · ${activityEmoji(location.activity)}${activityLabel(location.activity)}$speedBit"
+                        "🟢 Live · ${activityEmoji(act)}${activityLabel(act)}$speedBit"
                     } else {
-                        "${activityEmoji(location.activity)}${activityLabel(location.activity)}$speedBit · ${timeAgo(location.updatedAt)}"
+                        "${activityEmoji(act)}${activityLabel(act)}$speedBit · ${timeAgo(location.updatedAt)}"
                     }
                     Text(
                         statusLine,
@@ -864,7 +875,8 @@ private fun MemberRow(
                     Text(
                         listOfNotNull(
                             distanceText(myLatLng, location),
-                            batteryText(location.battery)
+                            batteryText(location.battery),
+                            currentPlace?.takeIf { it.isNotBlank() }?.let { "Currently at $it" }
                         ).joinToString(" · ").ifEmpty { " " },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
