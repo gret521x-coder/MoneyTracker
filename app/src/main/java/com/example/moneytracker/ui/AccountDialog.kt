@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import android.Manifest
@@ -67,6 +69,9 @@ import com.example.moneytracker.ai.getApiKey
 import com.example.moneytracker.ai.getModel
 import com.example.moneytracker.ai.modelLabel
 import com.example.moneytracker.ai.saveApiKey
+import com.example.moneytracker.traffic.clearTomTomKey
+import com.example.moneytracker.traffic.getTomTomKey
+import com.example.moneytracker.traffic.saveTomTomKey
 import com.example.moneytracker.ai.saveModel
 import com.example.moneytracker.CrashLog
 import com.example.moneytracker.sync.FamilySync
@@ -92,6 +97,9 @@ fun AccountDialog(
     var keyTail by remember { mutableStateOf(getApiKey(context).takeLast(4)) }
     var modelName by remember { mutableStateOf(modelLabel(getModel(context))) }
     var showKeyDialog by remember { mutableStateOf(false) }
+    var tomKeySaved by remember { mutableStateOf(getTomTomKey(context).isNotBlank()) }
+    var tomKeyTail by remember { mutableStateOf(getTomTomKey(context).takeLast(4)) }
+    var showTomDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var resetBusy by remember { mutableStateOf(false) }
     var crashLog by remember { mutableStateOf<String?>(null) }
@@ -335,6 +343,30 @@ fun AccountDialog(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Live traffic key", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (tomKeySaved) "Key saved (••••$tomKeyTail) — commute line is live."
+                            else "No key — the Work⇄Home traffic line stays hidden.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (tomKeySaved) {
+                        TextButton(onClick = { showTomDialog = true }) { Text("Change") }
+                        TextButton(
+                            onClick = {
+                                clearTomTomKey(context)
+                                tomKeySaved = false
+                                tomKeyTail = ""
+                            }
+                        ) { Text("Remove") }
+                    } else {
+                        Button(onClick = { showTomDialog = true }) { Text("Add key") }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
                 Text("Tracking health", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 val fgLoc = remember(healthTick) { hasLocationPermission() }
@@ -538,6 +570,55 @@ fun AccountDialog(
             }
         )
     }
+
+    if (showTomDialog) {
+        TomTomKeyDialog(
+            onDismiss = { showTomDialog = false },
+            onSave = { key ->
+                saveTomTomKey(context, key)
+                tomKeySaved = true
+                tomKeyTail = key.trim().takeLast(4)
+                showTomDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun TomTomKeyDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val context = LocalContext.current
+    var keyText by remember { mutableStateOf(getTomTomKey(context)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("TomTom traffic key") },
+        text = {
+            Column {
+                Text(
+                    "Free at developer.tomtom.com → sign up → Dashboard → copy your API key. " +
+                        "Stored on this phone only. The map uses ~100 calls/day max; the free tier allows 2,500.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = keyText,
+                    onValueChange = { keyText = it },
+                    label = { Text("API key") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = keyText.isNotBlank(),
+                onClick = { onSave(keyText) }
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable

@@ -58,6 +58,14 @@ import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.sync.HistoryPoint
 import com.example.moneytracker.sync.MemberLocation
 import com.example.moneytracker.sync.Place
+import com.example.moneytracker.traffic.CommuteRoute
+import com.example.moneytracker.traffic.fetchCommuteRoute
+import com.example.moneytracker.traffic.fmtRouteDist
+import com.example.moneytracker.traffic.fmtRouteTime
+import com.example.moneytracker.traffic.getTomTomKey
+import com.example.moneytracker.traffic.pickCommuteEndpoints
+import kotlinx.coroutines.delay
+import java.time.LocalTime
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.cachemanager.CacheManager
 import org.osmdroid.tileprovider.tilesource.ITileSource
@@ -710,6 +718,36 @@ fun FamilyMap(
         }
     }
 
+    // Live commute line (TomTom): re-reads the key every minute (a newly
+    // pasted key lights up fast), refetches the route every 15 min or when
+    // the endpoints/direction change. ~4 calls/hour while the map is open.
+    var commute by remember { mutableStateOf<CommuteRoute?>(null) }
+    LaunchedEffect(places, offlineMode) {
+        var lastKey = ""
+        var lastEp = ""
+        var lastAt = 0L
+        while (true) {
+            val key = getTomTomKey(context)
+            val ep = pickCommuteEndpoints(places, LocalTime.now().hour)
+            if (key.isBlank() || ep == null || offlineMode) {
+                if (commute != null && (key.isBlank() || ep == null)) commute = null
+                lastKey = key
+            } else if (key != lastKey || ep.key != lastEp || commute == null ||
+                System.currentTimeMillis() - lastAt > 15 * 60_000L
+            ) {
+                fetchCommuteRoute(
+                    ep.from.lat, ep.from.lng, ep.to.lat, ep.to.lng, key, ep.dirLabel
+                )?.let {
+                    commute = it
+                    lastAt = System.currentTimeMillis()
+                }
+                lastKey = key
+                lastEp = ep.key
+            }
+            delay(60_000L)
+        }
+    }
+
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -906,6 +944,35 @@ fun FamilyMap(
                 } else if (lastTripKey.isNotEmpty()) {
                     lastTripKey = ""
                 }
+                // Live commute line: blue base + traffic overlays by jam size.
+                val commutePts = commute?.points ?: emptyList()
+                if (commutePts.size >= 2) {
+                    map.overlays.add(Polyline().apply {
+                        setPoints(commutePts)
+                        outlinePaint.color = android.graphics.Color.WHITE
+                        outlinePaint.strokeWidth = 14f
+                    })
+                    map.overlays.add(Polyline().apply {
+                        setPoints(commutePts)
+                        outlinePaint.color = 0xFF1E88E5.toInt()
+                        outlinePaint.strokeWidth = 8f
+                    })
+                    for (sec in commute?.sections ?: emptyList()) {
+                        val a = sec.fromIdx.coerceIn(0, commutePts.size - 1)
+                        val b = sec.toIdx.coerceIn(0, commutePts.size - 1)
+                        if (b - a < 1) continue
+                        map.overlays.add(Polyline().apply {
+                            setPoints(commutePts.subList(a, b + 1))
+                            outlinePaint.color = when (sec.magnitude) {
+                                1 -> 0xFFFDD835.toInt()
+                                2 -> 0xFFFB8C00.toInt()
+                                3 -> 0xFFE53935.toInt()
+                                else -> 0xFF9E9E9E.toInt()
+                            }
+                            outlinePaint.strokeWidth = 8f
+                        })
+                    }
+                }
                 map.invalidate()
                 if (focusSeq != lastFocusSeq) {
                     lastFocusSeq = focusSeq
@@ -979,6 +1046,50 @@ fun FamilyMap(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
+            }
+            // Live commute chip: tap to fit the whole route.
+            val commuteRoute = commute
+            if (commuteRoute != null && commuteRoute.points.size >= 2) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        tonalElevation = 4.dp,
+                        modifier = Modifier.clickable {
+                            mapRef?.let { fitAll(it, commuteRoute.points) }
+                        }
+                    ) {
+                        Text(
+                            "🚗 ${commuteRoute.dirLabel} ${fmtRouteDist(commuteRoute.distanceM)} · ~${fmtRouteTime(commuteRoute.liveSec)}" +
+                                if (commuteRoute.delaySec >= 120) " (+${commuteRoute.delaySec / 60} traffic)" else "",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            } else if (!offlineMode && getTomTomKey(context).isBlank() &&
+                pickCommuteEndpoints(places, LocalTime.now().hour) != null
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        tonalElevation = 4.dp,
+                        modifier = Modifier.clickable {
+                            Toast.makeText(
+                                context,
+                                "Add your free TomTom key in Account settings",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    ) {
+                        Text(
+                            "🚗 Traffic key?",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
             }
         }
         // Required basemap attribution.
