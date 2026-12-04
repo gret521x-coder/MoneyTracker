@@ -126,11 +126,20 @@ object AlarmPlayer {
                 audio.getStreamMaxVolume(AudioManager.STREAM_ALARM),
                 0
             )
-            if (eater) {
-                audio.setStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
-                    0
+            // Music maxed too: the siren always dual-blasts (alarm + media),
+            // so one muted or ROM-blocked stream can't silence the wake-up.
+            audio.setStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                0
+            )
+            // Kick TikTok/YouTube off the speaker before we blast.
+            runCatching {
+                @Suppress("DEPRECATION")
+                audio.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_ALARM,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
                 )
             }
             // wakeup_baby.wav: 9s infant-cry demo clip, downsampled to 22kHz mono.
@@ -159,15 +168,14 @@ object AlarmPlayer {
             mp.setWakeMode(appCtx, PowerManager.PARTIAL_WAKE_LOCK)
             mp.isLooping = true
             mp.prepare()
+            val startVol = if (eater) 1f else 0.8f
+            mp.setVolume(startVol, startVol)
             mp.start()
             player = mp
-            if (eater) {
-                // No mercy ramp: instant 100% on both streams.
-                mp.setVolume(1f, 1f)
-                // 200% loudness boost past the max-volume ceiling.
-                boost1 = attachBoost(mp.audioSessionId)
-                runCatching {
-                    val mp2 = MediaPlayer()
+            // Second siren on the MEDIA stream, always: whichever stream the
+            // ROM actually lets through, the sleeper hears it.
+            runCatching {
+                val mp2 = MediaPlayer()
                     val afd2 = appCtx.resources.openRawResourceFd(res)
                         ?: throw IllegalStateException("no sound 2")
                     mp2.setDataSource(afd2.fileDescriptor, afd2.startOffset, afd2.length)
@@ -181,44 +189,54 @@ object AlarmPlayer {
                     mp2.setWakeMode(appCtx, PowerManager.PARTIAL_WAKE_LOCK)
                     mp2.isLooping = true
                     mp2.prepare()
-                    mp2.setVolume(1f, 1f)
+                    mp2.setVolume(startVol, startVol)
                     mp2.start()
                     player2 = mp2
-                    boost2 = attachBoost(mp2.audioSessionId)
+                    if (eater) boost2 = attachBoost(mp2.audioSessionId)
                 }
+                // Belt + suspenders: a start() that silently no-ops gets a retry.
+                runCatching { if (!mp.isPlaying) mp.start() }
                 runCatching {
-                    tts = TextToSpeech(appCtx) { status ->
-                        if (status == TextToSpeech.SUCCESS) {
-                            runCatching { tts?.language = java.util.Locale.US }
+                    val p2 = player2
+                    if (p2 != null && !p2.isPlaying) p2.start()
+                }
+                if (eater) {
+                    // 200% loudness boost past the max-volume ceiling.
+                    boost1 = attachBoost(mp.audioSessionId)
+                    runCatching {
+                        tts = TextToSpeech(appCtx) { status ->
+                            if (status == TextToSpeech.SUCCESS) {
+                                runCatching { tts?.language = java.util.Locale.US }
+                            }
                         }
+                        val victim = FamilySync.ownerName().substringBefore(" ")
+                            .takeIf { it.isNotBlank() } ?: "sleepyhead"
+                        val shout = { runCatching {
+                            tts?.speak("Wake up $victim!", TextToSpeech.QUEUE_FLUSH, null, "shout")
+                        } }
+                        shout()
+                        shoutTimer = object : CountDownTimer(TIMEOUT_MS, 20_000L) {
+                            override fun onTick(millisUntilFinished: Long) { shout() }
+                            override fun onFinish() {}
+                        }.also { it.start() }
                     }
-                    val victim = FamilySync.ownerName().substringBefore(" ")
-                        .takeIf { it.isNotBlank() } ?: "sleepyhead"
-                    val shout = { runCatching {
-                        tts?.speak("Wake up $victim!", TextToSpeech.QUEUE_FLUSH, null, "shout")
-                    } }
-                    shout()
-                    shoutTimer = object : CountDownTimer(TIMEOUT_MS, 20_000L) {
-                        override fun onTick(millisUntilFinished: Long) { shout() }
-                        override fun onFinish() {}
+                } else {
+                    // Ramp 80% -> 100% of max over 30s, both streams.
+                    rampTimer = object : CountDownTimer(30_000L, 3_000L) {
+                        var tick = 0
+                        override fun onTick(millisUntilFinished: Long) {
+                            tick++
+                            val v = (0.8f + 0.02f * tick).coerceAtMost(1f)
+                            runCatching { mp.setVolume(v, v) }
+                            runCatching { player2?.setVolume(v, v) }
+                        }
+
+                        override fun onFinish() {
+                            runCatching { mp.setVolume(1f, 1f) }
+                            runCatching { player2?.setVolume(1f, 1f) }
+                        }
                     }.also { it.start() }
                 }
-            } else {
-                // Ramp 80% -> 100% of max over 30s.
-                mp.setVolume(0.8f, 0.8f)
-                rampTimer = object : CountDownTimer(30_000L, 3_000L) {
-                    var tick = 0
-                    override fun onTick(millisUntilFinished: Long) {
-                        tick++
-                        val v = (0.8f + 0.02f * tick).coerceAtMost(1f)
-                        runCatching { mp.setVolume(v, v) }
-                    }
-
-                    override fun onFinish() {
-                        runCatching { mp.setVolume(1f, 1f) }
-                    }
-                }.also { it.start() }
-            }
             runCatching {
                 vibratorOf(appCtx).vibrate(
                     VibrationEffect.createWaveform(longArrayOf(0, 1000, 500), 0)
@@ -297,6 +315,11 @@ object AlarmPlayer {
         tts = null
         playingId = null
         runCatching { vibratorOf(appCtx).cancel() }
+        runCatching {
+            @Suppress("DEPRECATION")
+            (appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+                .abandonAudioFocus(null)
+        }
         runCatching {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         }
