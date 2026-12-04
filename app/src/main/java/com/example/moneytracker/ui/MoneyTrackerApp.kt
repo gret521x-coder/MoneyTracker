@@ -135,6 +135,10 @@ private fun categoryEmoji(category: String): String = when (category) {
     "Transport" -> "🚕"
     "Bills" -> "🧾"
     "Shopping" -> "🛍️"
+    "Health" -> "💊"
+    "Kids" -> "🧒"
+    "Load" -> "📱"
+    "Entertainment" -> "🎬"
     "Salary" -> "💰"
     "Savings" -> "🔄"
     "Loan" -> "🏦"
@@ -146,6 +150,10 @@ private fun categoryTint(category: String): Color = when (category) {
     "Transport" -> Color(0xFF0CA678)
     "Bills" -> Color(0xFFE03131)
     "Shopping" -> Color(0xFF7048E8)
+    "Health" -> Color(0xFFE64980)
+    "Kids" -> Color(0xFFFAB005)
+    "Load" -> Color(0xFF15AABF)
+    "Entertainment" -> Color(0xFF748FFC)
     "Salary" -> Color(0xFF2F9E44)
     "Savings" -> Color(0xFF00838F)
     "Loan" -> Color(0xFF1971C2)
@@ -1558,6 +1566,13 @@ private fun FilterMenu(
                         if (selectedCategory == "Loan") Icon(Icons.Filled.Check, contentDescription = null)
                     },
                     onClick = { onCategorySelected("Loan"); catExpanded = false }
+                )
+                DropdownMenuItem(
+                    text = { Text("Salary") },
+                    leadingIcon = {
+                        if (selectedCategory == "Salary") Icon(Icons.Filled.Check, contentDescription = null)
+                    },
+                    onClick = { onCategorySelected("Salary"); catExpanded = false }
                 )
             }
         }

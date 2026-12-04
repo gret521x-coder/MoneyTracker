@@ -23,7 +23,10 @@ val categories: List<String> = listOf(
     "Transport",
     "Bills",
     "Shopping",
-    "Salary",
+    "Health",
+    "Kids",
+    "Load",
+    "Entertainment",
     "Other"
 )
 

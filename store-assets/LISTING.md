@@ -88,7 +88,8 @@ FEATURES
 • 3D card flip: fronts show figures, backs hold the action buttons
 • Updater hardening: corrupt downloads rejected + retried; last-crash report in Account
 • Compact money card; flip reveals Loans; loan + payday cards removed
-• AI Buddy: 44 contextual follow-up prompts, always visible, sized to screen
+• AI Buddy: 47 contextual follow-up prompts, always visible, sized to screen
+• Expense categories: Salary out; Health, Kids, Load, Entertainment in (9 total)
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
