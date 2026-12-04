@@ -1026,12 +1026,13 @@ private fun Dashboard(
                 animationSpec = tween(600),
                 label = "loanFlip"
             )
+            val loanDensity = LocalDensity.current.density
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
                         rotationY = loanRot
-                        cameraDistance = 12f * LocalDensity.current.density
+                        cameraDistance = 12f * loanDensity
                     }
             ) {
                 if (loanRot <= 90f) Column(modifier = Modifier.padding(20.dp)) {
