@@ -2046,8 +2046,16 @@ object FamilySync {
         }
         // 3. Apply remote docs (newer wins).
         for ((id, data) in mutable) applyRemoteTx(id, data)
-        // 4. Push all local docs (local now includes remote-newer data).
-        for (tx in dao.getAllOnce()) pushTxDoc(tx)
+        // 4. Push only local-newer docs (diff-before-write: a quiet
+        // reconnect uploads ~0 rows instead of the whole ledger).
+        for (tx in dao.getAllOnce()) {
+            if (tx.remoteId.isBlank()) {
+                pushTxDoc(tx)
+            } else {
+                val remoteUpdated = (mutable[tx.remoteId]?.get("updatedAt") as? Number)?.toLong()
+                if (remoteUpdated == null || tx.updatedAt > remoteUpdated) pushTxDoc(tx)
+            }
+        }
     }
 
     private suspend fun applyRemoteTx(id: String, data: Map<String, Any?>) {
@@ -2119,22 +2127,67 @@ object FamilySync {
         for (month in getKnownBudgets() - mutable.keys) {
             dao.deleteBudget(month)
             dao.deleteCatBudgetsForMonth(month)
+            clearCatTombstones(month)
             removeKnownBudget(month)
         }
         for ((month, data) in mutable) applyRemoteBudget(month, data)
-        for (b in dao.getAllBudgetsOnce()) pushBudgetDoc(b.month)
+        // Deleted caps stay deleted: the snapshot above may have
+        // resurrected tombstoned cats — cut them back out locally.
+        for ((month, cat) in pendingCatDeletes()) dao.deleteCatBudget(month, cat)
+        // Union sweep: cat-only months must upload too, not just months
+        // with a monthly row. Diff-guarded: in-sync months skip the write.
+        val months = dao.getAllBudgetsOnce().map { it.month }.toMutableSet()
+        months += dao.getAllCatBudgetsOnce().map { it.month }
+        months += pendingCatDeletes().map { it.first }
+        for (m in months) {
+            if (needsBudgetPush(m, mutable[m])) pushBudgetDoc(m)
+        }
+    }
+
+    /** Diff-before-write: true when the cloud lacks our budget state. */
+    private suspend fun needsBudgetPush(month: String, remote: Map<String, Any?>?): Boolean {
+        if (pendingCatDeletes().any { it.first == month }) return true
+        val local = dao.getBudget(month)
+        val cats = dao.getCatBudgetsOnce(month)
+        if (local == null && cats.isEmpty()) {
+            // Nothing local: push only to propagate a whole-month delete.
+            return remote != null && getKnownBudgets().contains(month)
+        }
+        if (remote == null) return true // cloud lacks the doc: create it
+        val remoteUpdated = (remote["updatedAt"] as? Number)?.toLong() ?: 0L
+        val localMax = maxOf(local?.updatedAt ?: 0L, cats.maxOfOrNull { it.updatedAt } ?: 0L)
+        if (localMax > remoteUpdated) return true
+        if (localMax < remoteUpdated) return false
+        // Same clock but different bytes (e.g. a revert to an older value
+        // that kept the stamp): compare content so it still uploads.
+        val remoteLimit = (remote["limitCentavos"] as? Number)?.toLong() ?: 0L
+        if ((local?.limitCentavos ?: 0L) != remoteLimit) return true
+        val remoteCats = (remote["cats"] as? Map<*, *>)
+            ?.mapNotNull { (k, v) -> (k as? String)?.let { it to ((v as? Number)?.toLong() ?: 0L) } }
+            ?.toMap()?.filterValues { it > 0L } ?: emptyMap()
+        return cats.associate { it.category to it.limitCentavos } != remoteCats
     }
 
     private suspend fun applyRemoteBudget(month: String, data: Map<String, Any?>) {
         val remoteUpdated = (data["updatedAt"] as? Number)?.toLong() ?: 0L
         val local = dao.getBudget(month)
-        if (local == null || remoteUpdated > local.updatedAt) {
-            val limit = (data["limitCentavos"] as? Number)?.toLong() ?: 0L
+        // LWW spans the whole doc: a cat-only offline edit must beat an
+        // older remote snapshot — not just a missing monthly row.
+        val localMax = maxOf(
+            local?.updatedAt ?: 0L,
+            dao.getCatBudgetsOnce(month).maxOfOrNull { it.updatedAt } ?: 0L
+        )
+        if (remoteUpdated > localMax) {
             val owner = data["owner"] as? String ?: ""
-            if (limit > 0) {
-                dao.saveBudget(BudgetEntity(month, limit, remoteUpdated, owner))
-            } else if (local != null) {
-                dao.deleteBudget(month)
+            // Absent limit = cats-only push (untouched), NOT a delete.
+            // Only a present zero means "the family cleared the monthly".
+            if (data.containsKey("limitCentavos")) {
+                val limit = (data["limitCentavos"] as? Number)?.toLong() ?: 0L
+                if (limit > 0) {
+                    dao.saveBudget(BudgetEntity(month, limit, remoteUpdated, owner))
+                } else if (local != null) {
+                    dao.deleteBudget(month)
+                }
             }
             // Per-category limits ride in the same doc (doc-level last-write-wins).
             val cats = (data["cats"] as? Map<*, *>)?.mapNotNull { (k, v) ->
@@ -2157,29 +2210,104 @@ object FamilySync {
         runCatching { pushBudgetDoc(month) }.onFailure { setStatus("Waiting for internet…") }
     }
 
-    private suspend fun pushBudgetDoc(month: String) {
-        val local = dao.getBudget(month)
-        val cats = dao.getCatBudgetsOnce(month).associate { it.category to it.limitCentavos }
-        if (local == null && cats.isEmpty()) {
-            val ok = runCatching { budgetCol().document(month).delete().await() }.isSuccess
-            if (!ok) addPending("b:$month")
-            removeKnownBudget(month)
-        } else {
-            val now = System.currentTimeMillis()
-            budgetCol().document(month).set(
-                mapOf(
-                    "month" to month,
-                    "limitCentavos" to (local?.limitCentavos ?: 0L),
-                    // Merge keeps old keys, so an emptied map must be deleted outright.
-                    "cats" to if (cats.isEmpty()) FieldValue.delete() else cats,
-                    "updatedAt" to now,
-                    "owner" to (local?.owner?.takeIf { it.isNotBlank() } ?: ownerName())
-                ),
-                SetOptions.merge()
-            ).await()
-            local?.let { dao.saveBudget(it.copy(updatedAt = now)) }
-            addKnownBudget(month)
+    /** True once this phone has uploaded or downloaded [month] this family. */
+    fun isMonthKnown(month: String): Boolean = getKnownBudgets().contains(month)
+
+    /** Queues a per-category delete; rides the next push. Offline-safe. */
+    fun noteCatDeleted(month: String, category: String) {
+        addPending("cb:$month:$category")
+    }
+
+    /** A re-added cap cancels its pending delete. */
+    fun clearCatTombstone(month: String, category: String) {
+        removePending("cb:$month:$category")
+    }
+
+    /** Deletes one cap everywhere: tombstone now, cloud delete now-or-on-reconnect. */
+    suspend fun pushDeleteCatBudget(month: String, category: String) {
+        noteCatDeleted(month, category)
+        if (!ready()) return
+        runCatching { pushBudgetDoc(month) }.onFailure { setStatus("Waiting for internet…") }
+    }
+
+    /** Pending (month, category) single-cap tombstones. */
+    private fun pendingCatDeletes(): List<Pair<String, String>> =
+        getPending().filter { it.startsWith("cb:") }.mapNotNull { key ->
+            val rest = key.removePrefix("cb:").split(":", limit = 2)
+            if (rest.size == 2 && rest[0].isNotBlank() && rest[1].isNotBlank()) rest[0] to rest[1] else null
         }
+
+    private fun clearCatTombstones(month: String) {
+        getPending().filter { it.startsWith("cb:$month:") }.forEach { removePending(it) }
+    }
+
+    private suspend fun pushBudgetDoc(month: String) {
+        val known = getKnownBudgets().contains(month)
+        var local = dao.getBudget(month)
+        var catRows = dao.getCatBudgetsOnce(month)
+        // Unknown month + partial local state: fetch the cloud doc and
+        // union-merge (local wins ties) so a cat-only phone never wipes
+        // the family's monthly limit — and vice versa.
+        if (!known && (local == null || catRows.isEmpty())) {
+            runCatching { budgetCol().document(month).get().await().data }.getOrNull()?.let { data ->
+                val remoteUpdated = (data["updatedAt"] as? Number)?.toLong() ?: 0L
+                val remoteLimit = (data["limitCentavos"] as? Number)?.toLong() ?: 0L
+                val remoteOwner = data["owner"] as? String ?: ""
+                val remoteCats = (data["cats"] as? Map<*, *>)
+                    ?.mapNotNull { (k, v) -> (k as? String)?.let { it to ((v as? Number)?.toLong() ?: 0L) } }
+                    ?.toMap()?.filterValues { it > 0L } ?: emptyMap()
+                val tombs = pendingCatDeletes().filter { it.first == month }.map { it.second }.toSet()
+                if (local == null && remoteLimit > 0) {
+                    local = BudgetEntity(month, remoteLimit, remoteUpdated, remoteOwner)
+                    dao.saveBudget(local!!)
+                }
+                val missing = remoteCats.filter { (cat, _) ->
+                    cat !in catRows.map { it.category }.toSet() && cat !in tombs
+                }
+                missing.forEach { (cat, lim) ->
+                    dao.saveCatBudget(
+                        com.example.moneytracker.data.CategoryBudgetEntity(
+                            month, cat, lim, remoteUpdated, remoteOwner
+                        )
+                    )
+                }
+                if (missing.isNotEmpty()) catRows = dao.getCatBudgetsOnce(month)
+            }
+        }
+        val cats = catRows.associate { it.category to it.limitCentavos }
+        if (local == null && cats.isEmpty()) {
+            // Locally empty: only a KNOWN month may delete the cloud doc
+            // (unknown + empty = never synced, hands off the remote).
+            if (!known) return
+            val ok = runCatching { budgetCol().document(month).delete().await() }.isSuccess
+            if (ok) clearCatTombstones(month) else addPending("b:$month")
+            removeKnownBudget(month)
+            return
+        }
+        val now = System.currentTimeMillis()
+        val fields = mutableMapOf<String, Any?>(
+            "month" to month,
+            "updatedAt" to now,
+            "owner" to (local?.owner?.takeIf { it.isNotBlank() } ?: ownerName())
+        )
+        // Known-guard: an unknown month omits its missing side so merge()
+        // preserves whatever the family already has in the cloud. A known
+        // month pushes explicit zeroes/deletes (the user cleared them).
+        if (local != null) fields["limitCentavos"] = local.limitCentavos
+        else if (known) fields["limitCentavos"] = 0L
+        if (cats.isNotEmpty()) fields["cats"] = cats
+        else if (known) fields["cats"] = FieldValue.delete()
+        budgetCol().document(month).set(fields, SetOptions.merge()).await()
+        // set(merge) deep-merges maps: a removed cap survives inside the
+        // old cloud map unless deleted key-by-key. Tombstones do that.
+        for ((m, cat) in pendingCatDeletes().filter { it.first == month }) {
+            runCatching {
+                budgetCol().document(m).update("cats.$cat", FieldValue.delete()).await()
+            }
+            removePending("cb:$m:$cat")
+        }
+        local?.let { dao.saveBudget(it.copy(updatedAt = now)) }
+        addKnownBudget(month)
     }
 
     // ----- mapping -----

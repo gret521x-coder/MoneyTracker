@@ -56,6 +56,9 @@ class FamilyRepository(private val app: Application) {
     }
 
     suspend fun setBudget(month: String, limitCentavos: Long?) {
+        // Diff-before-write: an unchanged value on a synced month skips
+        // the cloud write. Unsynced months always push (offline-first row).
+        if (dao.getBudget(month)?.limitCentavos == limitCentavos && FamilySync.isMonthKnown(month)) return
         if (limitCentavos == null) {
             dao.deleteBudget(month)
         } else {
@@ -72,8 +75,11 @@ class FamilyRepository(private val app: Application) {
     }
 
     suspend fun setCatBudget(month: String, category: String, limitCentavos: Long?) {
+        val cur = dao.getCatBudgetsOnce(month).firstOrNull { it.category == category }?.limitCentavos
+        if (cur == limitCentavos && FamilySync.isMonthKnown(month)) return
         if (limitCentavos == null) {
             dao.deleteCatBudget(month, category)
+            FamilySync.noteCatDeleted(month, category)
         } else {
             dao.saveCatBudget(
                 CategoryBudgetEntity(
@@ -84,8 +90,53 @@ class FamilyRepository(private val app: Application) {
                     owner = FamilySync.ownerName()
                 )
             )
+            FamilySync.clearCatTombstone(month, category)
         }
         FamilySync.pushBudget(month)
+    }
+
+    /**
+     * Batch budget save: diffs every field, writes only changes locally,
+     * uploads once. The dialog's Save used to fire 10 full-doc writes.
+     */
+    suspend fun setBudgets(month: String, limitCentavos: Long?, cats: Map<String, Long?>) {
+        var changed = false
+        if (dao.getBudget(month)?.limitCentavos != limitCentavos) {
+            if (limitCentavos == null) {
+                dao.deleteBudget(month)
+            } else {
+                dao.saveBudget(
+                    BudgetEntity(
+                        month = month,
+                        limitCentavos = limitCentavos,
+                        updatedAt = System.currentTimeMillis(),
+                        owner = FamilySync.ownerName()
+                    )
+                )
+            }
+            changed = true
+        }
+        val current = dao.getCatBudgetsOnce(month).associate { it.category to it.limitCentavos }
+        for ((cat, lim) in cats) {
+            if (current[cat] == lim) continue
+            if (lim == null) {
+                dao.deleteCatBudget(month, cat)
+                FamilySync.noteCatDeleted(month, cat)
+            } else {
+                dao.saveCatBudget(
+                    CategoryBudgetEntity(
+                        month = month,
+                        category = cat,
+                        limitCentavos = lim,
+                        updatedAt = System.currentTimeMillis(),
+                        owner = FamilySync.ownerName()
+                    )
+                )
+                FamilySync.clearCatTombstone(month, cat)
+            }
+            changed = true
+        }
+        if (changed || !FamilySync.isMonthKnown(month)) FamilySync.pushBudget(month)
     }
 
     // ---------- backup export / import ----------
@@ -216,12 +267,15 @@ class FamilyRepository(private val app: Application) {
                     owner = o.optString("owner", owner)
                 )
             )
+            FamilySync.clearCatTombstone(cm, cc)
             catMonths += cm
         }
-        // Best-effort upload of just the imported rows.
+        // Best-effort upload of just the imported rows (union: months with
+        // both a monthly row and caps push once, not twice).
         for (t in dao.getAllOnce().filter { it.id in newIds }) FamilySync.pushTransaction(t)
-        for (b in dao.getAllBudgetsOnce()) FamilySync.pushBudget(b.month)
-        for (m in catMonths) FamilySync.pushBudget(m)
+        val pushMonths = dao.getAllBudgetsOnce().map { it.month }.toMutableSet()
+        pushMonths += catMonths
+        for (m in pushMonths) FamilySync.pushBudget(m)
         // Pots + payday ride along in v2 backups (missing keys = untouched).
         root.optJSONObject("pots")?.let { p ->
             if (p.has("savings")) FamilySync.setSavings(p.optLong("savings"))
