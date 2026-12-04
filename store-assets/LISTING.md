@@ -109,6 +109,7 @@ FEATURES
 • v2.57 traffic fix: tag any place as Home/Work instead of name-guessing
 • v2.58 Traffic master toggle + Eater screen-off armor (wake lock, full-screen alarm)
 • v2.59 swipe-proof tracker: service auto-resurrects when swiped from recents
+• v2.60 siren armor: always dual-stream blast + audio-focus grab + start retry
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
