@@ -334,6 +334,7 @@ fun AccountDialog(
                     Button(onClick = {
                         if (sirenPlaying) {
                             AlarmPlayer.stop(context)
+                            AlarmPlayer.stopSystemBeep()
                             sirenPlaying = false
                         } else {
                             AlarmPlayer.start(context, "siren-test", "Test", "siren")
@@ -341,6 +342,10 @@ fun AccountDialog(
                         }
                         sirenInfo = AlarmPlayer.debugAudioState(context)
                     }) { Text(if (sirenPlaying) "Stop" else "Test") }
+                    TextButton(onClick = {
+                        AlarmPlayer.playSystemBeep(context)
+                        sirenInfo = AlarmPlayer.debugAudioState(context)
+                    }) { Text("🔔") }
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

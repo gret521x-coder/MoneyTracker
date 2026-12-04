@@ -111,6 +111,7 @@ FEATURES
 • v2.59 swipe-proof tracker: service auto-resurrects when swiped from recents
 • v2.60 siren armor: always dual-stream blast + audio-focus grab + start retry
 • v2.61 siren test button + audio readout in Account; fd-close hardening
+• v2.62 alarm forensics: output-device readout + system-beep cross-check
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
