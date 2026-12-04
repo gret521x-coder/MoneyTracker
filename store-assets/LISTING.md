@@ -94,6 +94,7 @@ FEATURES
 • v2.42 mega-batch: per-category budgets, tracking health, history search, duplicate guard, repay-from-savings + revolving refill
 • v2.43 sync-fix batch: budget merge guard, offline caps upload, deleted caps stay deleted, 10x fewer writes
 • v2.44 map overlay rebuild: member strip, per-member colors, place labels, occupied zones, stale dimming
+• v2.45 polish batch: honest donut percents, wider budget fields, dup-range clarity, event-key pruning, money-edit snapshot
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
