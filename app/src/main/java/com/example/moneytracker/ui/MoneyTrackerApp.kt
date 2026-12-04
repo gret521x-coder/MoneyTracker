@@ -162,11 +162,11 @@ fun MoneyTrackerApp(
     var showTransactionDialog by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
-    var showSavingsDialog by remember { mutableStateOf(false) }
-    var showLoanableDialog by remember { mutableStateOf(false) }
+    var showMoneyEdit by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
     val savings by FamilySync.savings.collectAsState()
     val loanable by FamilySync.loanable.collectAsState()
+    val opening by FamilySync.opening.collectAsState()
     var showPaydayDialog by remember { mutableStateOf(false) }
     var paydayTick by remember { mutableIntStateOf(0) }
     var showAccountDialog by remember { mutableStateOf(false) }
@@ -408,10 +408,10 @@ fun MoneyTrackerApp(
                         },
                         familyCode = familyCode,
                         savings = savings,
-                        onEditSavings = { showSavingsDialog = true },
+                        onEditSavings = { showMoneyEdit = true },
                         onTransfer = { showTransferDialog = true },
                         loanable = loanable,
-                        onEditLoanable = { showLoanableDialog = true },
+                        onEditLoanable = { showMoneyEdit = true },
                         onEdit = {
                             editingTransaction = it
                             showTransactionDialog = true
@@ -485,27 +485,23 @@ fun MoneyTrackerApp(
         )
     }
 
-    if (showSavingsDialog) {
-        SavingsDialog(
-            current = savings,
-            onDismiss = { showSavingsDialog = false },
-            onSave = {
-                showSavingsDialog = false
-                scope.launch { FamilySync.setSavings(it) }
+    if (showMoneyEdit) {
+        MoneyEditDialog(
+            balance = state.balance,
+            savings = savings,
+            loanable = loanable,
+            onDismiss = { showMoneyEdit = false },
+            onSave = { b, s, l ->
+                showMoneyEdit = false
+                // Balance is computed (opening + ledger net): overwrite it by
+                // shifting the opening offset. No transactions = no doubles.
+                val net = state.balance - opening
+                scope.launch {
+                    FamilySync.setOpening(b - net)
+                    FamilySync.setSavings(s)
+                    FamilySync.setLoanable(l)
+                }
             }
-        )
-    }
-
-    if (showLoanableDialog) {
-        SavingsDialog(
-            current = loanable,
-            onDismiss = { showLoanableDialog = false },
-            onSave = {
-                showLoanableDialog = false
-                scope.launch { FamilySync.setLoanable(it) }
-            },
-            title = "Loanable",
-            blurb = "Available loan amount. Take it via Transfer → Loan."
         )
     }
 
@@ -1739,44 +1735,67 @@ private fun TransactionDialog(
 }
 
 @Composable
-private fun SavingsDialog(
-    current: Long,
+private fun MoneyEditDialog(
+    balance: Long,
+    savings: Long,
+    loanable: Long,
     onDismiss: () -> Unit,
-    onSave: (Long) -> Unit,
-    title: String = "Savings",
-    blurb: String = "Family savings pot — separate from balance. Edit freely; balance won't change."
+    onSave: (newBalance: Long, newSavings: Long, newLoanable: Long) -> Unit
 ) {
-    var amountText by remember(current) {
-        mutableStateOf(if (current > 0) centavosToInput(current) else "")
-    }
-    val parsedAmount = parseAmount(amountText)
-    val amountError = amountText.isNotBlank() && parsedAmount == null
+    var balanceText by remember(balance) { mutableStateOf(centavosToInput(balance)) }
+    var savingsText by remember(savings) { mutableStateOf(centavosToInput(savings)) }
+    var loanText by remember(loanable) { mutableStateOf(centavosToInput(loanable)) }
+    val pBal = parseAmountOrZero(balanceText)
+    val pSav = parseAmountOrZero(savingsText)
+    val pLoan = parseAmountOrZero(loanText)
+    val allOk = pBal != null && pSav != null && pLoan != null
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text("Edit money") },
         text = {
             Column {
-                Text(blurb)
+                Text("All three figures, pre-filled. Saving overwrites — nothing gets added twice.")
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it },
-                    label = { Text("Amount in pesos") },
+                    value = balanceText,
+                    onValueChange = { balanceText = it },
+                    label = { Text("Available Balance") },
                     modifier = Modifier.fillMaxWidth(),
-                    isError = amountError,
-                    supportingText = {
-                        if (amountError) {
-                            Text("Enter a positive amount with up to 2 decimals.")
-                        }
-                    },
+                    isError = balanceText.isNotBlank() && pBal == null,
                     singleLine = true
                 )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = savingsText,
+                    onValueChange = { savingsText = it },
+                    label = { Text("Savings") },
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = savingsText.isNotBlank() && pSav == null,
+                    singleLine = true
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = loanText,
+                    onValueChange = { loanText = it },
+                    label = { Text("Loanable") },
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = loanText.isNotBlank() && pLoan == null,
+                    singleLine = true
+                )
+                if (!allOk) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Enter 0 or more in every field (up to 2 decimals).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                enabled = parsedAmount != null,
-                onClick = { onSave(parsedAmount!!) }
+                enabled = allOk,
+                onClick = { onSave(pBal!!, pSav!!, pLoan!!) }
             ) {
                 Text("Save")
             }
@@ -1809,6 +1828,12 @@ private fun TransferDialog(
         title = { Text("Transfer") },
         text = {
             Column {
+                Text(
+                    "Balance ${money(balance)} · Savings ${money(savings)} · Loanable ${money(loanable)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = mode == 0,
@@ -1938,6 +1963,19 @@ internal fun parseAmount(text: String): Long? {
     return try {
         val centavos = BigDecimal(trimmed).movePointRight(2).longValueExact()
         if (centavos > 0) centavos else null
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/** Same as parseAmount but accepts 0 (for the money editor). Blank = invalid. */
+internal fun parseAmountOrZero(text: String): Long? {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return null
+    if (!Regex("^[0-9]{1,10}(\\.[0-9]{1,2})?$").matches(trimmed)) return null
+    return try {
+        val centavos = BigDecimal(trimmed).movePointRight(2).longValueExact()
+        if (centavos >= 0) centavos else null
     } catch (_: Exception) {
         null
     }

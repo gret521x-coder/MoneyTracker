@@ -52,8 +52,9 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<MoneyUiState> = combine(
         repository.transactions,
         repository.budgets,
-        selectedMonth
-    ) { transactions, budgets, month ->
+        selectedMonth,
+        FamilySync.opening
+    ) { transactions, budgets, month, opening ->
         val monthlyTransactions = transactions
             .filter { transaction ->
                 val date = LocalDate.ofEpochDay(transaction.epochDay)
@@ -92,7 +93,8 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
             ),
             income = income,
             expenses = expenses,
-            balance = income - expenses - transferOut + transferIn + loanIn,
+            balance = opening + income - expenses - transferOut + transferIn + loanIn,
+            opening = opening,
             categoryExpenses = categoryExpenses,
             budget = budgets.firstOrNull { it.month == month.toString() }?.limitCentavos
         )

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +81,8 @@ fun AccountDialog(
     var keyTail by remember { mutableStateOf(getApiKey(context).takeLast(4)) }
     var modelName by remember { mutableStateOf(modelLabel(getModel(context))) }
     var showKeyDialog by remember { mutableStateOf(false) }
+    var showResetConfirm by remember { mutableStateOf(false) }
+    var resetBusy by remember { mutableStateOf(false) }
     val myPhotoBmp = remember(photos) {
         runCatching {
             val uid = user?.uid ?: return@runCatching null
@@ -331,6 +334,19 @@ fun AccountDialog(
                         Text("Import")
                     }
                 }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Danger zone",
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { showResetConfirm = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Reset money data", color = MaterialTheme.colorScheme.error)
+                }
                 if (message != null) {
                     Spacer(Modifier.height(12.dp))
                     Text(message!!, color = MaterialTheme.colorScheme.primary)
@@ -359,6 +375,43 @@ fun AccountDialog(
             }
         }
     )
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!resetBusy) showResetConfirm = false },
+            title = { Text("Reset ALL money data?") },
+            text = { Text("Balance, savings, loanable, transactions, and budgets go back to zero on every family phone. Bills, payday, and family setup stay. This cannot be undone.") },
+            confirmButton = {
+                Button(
+                    enabled = !resetBusy,
+                    onClick = {
+                        scope.launch {
+                            resetBusy = true
+                            val ok = FamilySync.resetMoneyData()
+                            resetBusy = false
+                            if (ok) {
+                                showResetConfirm = false
+                                message = "Money data reset ✓"
+                            } else {
+                                message = "Reset failed — check connection and retry"
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text(if (resetBusy) "Resetting…" else "Reset everything")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     if (showKeyDialog) {
         KeyDialog(
