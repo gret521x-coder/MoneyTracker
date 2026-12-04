@@ -124,7 +124,15 @@ object AlarmPlayer {
                     0
                 )
             }
-            val res = if (sound == "beeps") R.raw.wakeup_beeps else R.raw.wakeup_siren
+            // wakeup_baby.wav: 9s infant-cry demo clip, downsampled to 22kHz mono.
+            // Source: giulbia/baby_cry_detection (prediction_simulation/signal_9s.wav),
+            // an academic baby-cry detection repo. Personal non-commercial family use.
+            // Unknown strings fall back to siren, so old versions stay compatible.
+            val res = when (sound) {
+                "beeps" -> R.raw.wakeup_beeps
+                "baby" -> R.raw.wakeup_baby
+                else -> R.raw.wakeup_siren
+            }
             // Manual setup (not MediaPlayer.create): the siren MUST play on the
             // ALARM stream, otherwise the max-volume ramp targets the wrong
             // stream and silent mode / DND would mute the wake-up.
