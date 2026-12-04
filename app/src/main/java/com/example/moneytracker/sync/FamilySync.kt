@@ -454,7 +454,10 @@ object FamilySync {
         runCatching {
             dao.getAllOnce().filter { it.remoteId.isNotBlank() }
                 .forEach { dao.deleteTransaction(it.id) }
-            knownBudgets.forEach { dao.deleteBudget(it) }
+            knownBudgets.forEach {
+                dao.deleteBudget(it)
+                dao.deleteCatBudgetsForMonth(it)
+            }
         }
         prefs().edit().remove(KEY_KNOWN_TX).remove(KEY_KNOWN_BUDGET).remove(KEY_PENDING).apply()
     }
@@ -916,6 +919,7 @@ object FamilySync {
     suspend fun resetMoneyData(): Boolean {
         runCatching { dao.deleteAllTransactions() }
         runCatching { dao.deleteAllBudgets() }
+        runCatching { dao.deleteAllCatBudgets() }
         _savings.value = 0L
         _loanable.value = 0L
         _loaned.value = 0L
@@ -1614,6 +1618,7 @@ object FamilySync {
                                     applyRemoteBudget(month, change.document.data ?: emptyMap())
                                 DocumentChange.Type.REMOVED -> {
                                     dao.deleteBudget(month)
+                                    dao.deleteCatBudgetsForMonth(month)
                                     removeKnownBudget(month)
                                 }
                             }
@@ -2113,6 +2118,7 @@ object FamilySync {
         }
         for (month in getKnownBudgets() - mutable.keys) {
             dao.deleteBudget(month)
+            dao.deleteCatBudgetsForMonth(month)
             removeKnownBudget(month)
         }
         for ((month, data) in mutable) applyRemoteBudget(month, data)
@@ -2123,14 +2129,25 @@ object FamilySync {
         val remoteUpdated = (data["updatedAt"] as? Number)?.toLong() ?: 0L
         val local = dao.getBudget(month)
         if (local == null || remoteUpdated > local.updatedAt) {
-            dao.saveBudget(
-                BudgetEntity(
-                    month = month,
-                    limitCentavos = (data["limitCentavos"] as? Number)?.toLong() ?: 0L,
-                    updatedAt = remoteUpdated,
-                    owner = data["owner"] as? String ?: ""
+            val limit = (data["limitCentavos"] as? Number)?.toLong() ?: 0L
+            val owner = data["owner"] as? String ?: ""
+            if (limit > 0) {
+                dao.saveBudget(BudgetEntity(month, limit, remoteUpdated, owner))
+            } else if (local != null) {
+                dao.deleteBudget(month)
+            }
+            // Per-category limits ride in the same doc (doc-level last-write-wins).
+            val cats = (data["cats"] as? Map<*, *>)?.mapNotNull { (k, v) ->
+                (k as? String)?.let { it to ((v as? Number)?.toLong() ?: 0L) }
+            }?.toMap() ?: emptyMap()
+            dao.deleteCatBudgetsForMonth(month)
+            cats.filter { it.value > 0 }.forEach { (cat, lim) ->
+                dao.saveCatBudget(
+                    com.example.moneytracker.data.CategoryBudgetEntity(
+                        month, cat, lim, remoteUpdated, owner
+                    )
                 )
-            )
+            }
         }
         addKnownBudget(month)
     }
@@ -2142,12 +2159,25 @@ object FamilySync {
 
     private suspend fun pushBudgetDoc(month: String) {
         val local = dao.getBudget(month)
-        if (local == null) {
+        val cats = dao.getCatBudgetsOnce(month).associate { it.category to it.limitCentavos }
+        if (local == null && cats.isEmpty()) {
             val ok = runCatching { budgetCol().document(month).delete().await() }.isSuccess
             if (!ok) addPending("b:$month")
             removeKnownBudget(month)
         } else {
-            budgetCol().document(month).set(budgetMap(local), SetOptions.merge()).await()
+            val now = System.currentTimeMillis()
+            budgetCol().document(month).set(
+                mapOf(
+                    "month" to month,
+                    "limitCentavos" to (local?.limitCentavos ?: 0L),
+                    // Merge keeps old keys, so an emptied map must be deleted outright.
+                    "cats" to if (cats.isEmpty()) FieldValue.delete() else cats,
+                    "updatedAt" to now,
+                    "owner" to (local?.owner?.takeIf { it.isNotBlank() } ?: ownerName())
+                ),
+                SetOptions.merge()
+            ).await()
+            local?.let { dao.saveBudget(it.copy(updatedAt = now)) }
             addKnownBudget(month)
         }
     }
@@ -2162,13 +2192,6 @@ object FamilySync {
         "note" to tx.note,
         "updatedAt" to tx.updatedAt,
         "owner" to tx.owner
-    )
-
-    private fun budgetMap(b: BudgetEntity): Map<String, Any?> = mapOf(
-        "month" to b.month,
-        "limitCentavos" to b.limitCentavos,
-        "updatedAt" to b.updatedAt,
-        "owner" to b.owner
     )
 
     // ----- prefs sets -----

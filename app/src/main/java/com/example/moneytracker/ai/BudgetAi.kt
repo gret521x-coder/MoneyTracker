@@ -127,6 +127,16 @@ fun computeInsights(state: MoneyUiState, payday: PaydayStatus? = null): List<Ins
         out += Insight("🏆", "Top spend: ${top.key}", "${money(top.value)} — $share% of everything this month.")
     }
 
+    // Per-category budget breaches.
+    if (state.catBudgets.isNotEmpty()) {
+        state.catBudgets.forEach { (cat, lim) ->
+            val spent = state.categoryExpenses[cat] ?: 0L
+            if (lim > 0 && spent >= lim) {
+                out += Insight("🚨", "$cat over budget", "${money(spent)} of ${money(lim)} — the cap is blown.")
+            }
+        }
+    }
+
     // Biggest single hit.
     val biggest = monthTx.maxByOrNull { it.amountCentavos }
     if (biggest != null && monthTx.size > 1) {
@@ -175,6 +185,13 @@ fun buildDigest(state: MoneyUiState, payday: PaydayStatus? = null, savings: Long
     sb.append("Month: $monthName. Income ${money(state.income)}, expenses ${money(state.expenses)}. ")
     if (savings > 0) sb.append("Savings pot ${money(savings)} (separate envelope). ")
     state.budget?.let { sb.append("Budget limit ${money(it)}. ") }
+    if (state.catBudgets.isNotEmpty()) {
+        sb.append("Category caps: ")
+        sb.append(state.catBudgets.entries.take(6).joinToString { (cat, lim) ->
+            "$cat ${money(state.categoryExpenses[cat] ?: 0L)}/${money(lim)}"
+        })
+        sb.append(". ")
+    }
     payday?.let {
         sb.append("Next payday ${formatPayday(it.next)} (${it.daysUntil} days). ")
         sb.append("Spent since cutoff ${money(spentSinceCutoff(state.allTransactions, it.last))}. ")

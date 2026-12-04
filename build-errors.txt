@@ -1,8 +1,8 @@
 > Task :app:compileGithubDebugKotlin FAILED
-e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/ui/MoneyTrackerApp.kt:1331:48 Smart cast to 'kotlin.String' is impossible, because 'typeFilter' is a delegated property.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/ui/AccountDialog.kt:551:33 Unresolved reference 'padding'.
 * What went wrong:
 Execution failed for task ':app:compileGithubDebugKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileGithubDebugKotlin'.
 Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionException: A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
 Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilation error. See log for more details
-BUILD FAILED in 49s
+BUILD FAILED in 54s

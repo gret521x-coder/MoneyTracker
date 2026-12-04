@@ -47,4 +47,26 @@ interface MoneyDao {
 
     @Query("SELECT * FROM budgets")
     suspend fun getAllBudgetsOnce(): List<BudgetEntity>
+
+    // ---- Per-category budgets (DB v3) ----
+    @Query("SELECT * FROM category_budgets")
+    fun observeCatBudgets(): Flow<List<CategoryBudgetEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveCatBudget(budget: CategoryBudgetEntity)
+
+    @Query("DELETE FROM category_budgets WHERE month = :month AND category = :category")
+    suspend fun deleteCatBudget(month: String, category: String)
+
+    @Query("DELETE FROM category_budgets WHERE month = :month")
+    suspend fun deleteCatBudgetsForMonth(month: String)
+
+    @Query("SELECT * FROM category_budgets WHERE month = :month")
+    suspend fun getCatBudgetsOnce(month: String): List<CategoryBudgetEntity>
+
+    @Query("SELECT * FROM category_budgets")
+    suspend fun getAllCatBudgetsOnce(): List<CategoryBudgetEntity>
+
+    @Query("DELETE FROM category_budgets")
+    suspend fun deleteAllCatBudgets()
 }

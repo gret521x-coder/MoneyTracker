@@ -12,5 +12,6 @@ data class MoneyUiState(
     val balance: Long = 0,
     val opening: Long = 0,
     val categoryExpenses: Map<String, Long> = emptyMap(),
-    val budget: Long? = null
+    val budget: Long? = null,
+    val catBudgets: Map<String, Long> = emptyMap()
 )
