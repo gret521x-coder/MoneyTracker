@@ -97,6 +97,7 @@ FEATURES
 • v2.45 polish batch: honest donut percents, wider budget fields, dup-range clarity, event-key pruning, money-edit snapshot
 • v2.46 dashboard redesign: greeting header, month dropdown, income/expense panels, Pots & Loans card, cap-progress legend, signed recents
 • v2.47 fresh design: Gold theme + true-black AMOLED mode for all themes
+• v2.48 clean map: place labels, zoom buttons, and member strip removed; offline-save moves to Places
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

@@ -166,6 +166,7 @@ fun FamilyScreen(session: SessionViewModel) {
     var focusUid by remember { mutableStateOf<String?>(null) }
     var focusPoint by remember { mutableStateOf<MemberLocation?>(null) }
     var focusSeq by remember { mutableIntStateOf(0) }
+    var downloadSeq by remember { mutableIntStateOf(0) }
 
     val latestCheckins = remember(checkins) {
         checkins.filter { System.currentTimeMillis() - it.at < 24 * 3600_000L }
@@ -345,6 +346,7 @@ fun FamilyScreen(session: SessionViewModel) {
                 places = places,
                 pendingPlace = pendingPlace,
                 onMapLongPress = { pendingPlace = it },
+                downloadSeq = downloadSeq,
                 modifier = Modifier.fillMaxSize()
                 )
             }
@@ -358,23 +360,6 @@ fun FamilyScreen(session: SessionViewModel) {
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 8.dp)
-                )
-            }
-            if (memberUids.isNotEmpty()) {
-                MemberStripOverlay(
-                    memberUids = memberUids,
-                    memberNames = memberNames,
-                    locations = locations,
-                    photoBitmaps = photoBitmaps,
-                    onFocus = { uid ->
-                        focusPoint = null
-                        focusUid = uid
-                        focusSeq++
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 88.dp, bottom = 12.dp)
                 )
             }
         }
@@ -475,6 +460,7 @@ fun FamilyScreen(session: SessionViewModel) {
                 )
                 2 -> PlacesPanel(
                     places = places,
+                    onSaveOffline = { downloadSeq++ },
                     onFlyTo = { place ->
                         tripRoute = emptyList()
                         tripTitle = ""
@@ -917,74 +903,6 @@ private fun MemberRow(
     }
 }
 
-/**
- * Map overlay strip: one tap-to-focus chip per member with a live status
- * dot, ringed in the member's color. Rebuilds the old map overlay as
- * something genuinely useful (the SOS pill stays in the top bar).
- */
-@Composable
-private fun MemberStripOverlay(
-    memberUids: List<String>,
-    memberNames: Map<String, String>,
-    locations: Map<String, MemberLocation>,
-    photoBitmaps: Map<String, Bitmap>,
-    onFocus: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        tonalElevation = 4.dp,
-        modifier = modifier
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            for (uid in memberUids) {
-                val loc = locations[uid]
-                val name = memberNames[uid]?.takeIf { it.isNotBlank() }
-                    ?: loc?.name?.takeIf { it.isNotBlank() } ?: "Family"
-                val ageMs = if (loc != null) System.currentTimeMillis() - loc.updatedAt else Long.MAX_VALUE
-                val dot = when {
-                    loc == null -> androidx.compose.ui.graphics.Color.Gray
-                    ageMs < 120_000L -> androidx.compose.ui.graphics.Color(0xFF4CAF50)
-                    ageMs < 900_000L -> androidx.compose.ui.graphics.Color(0xFFFF9800)
-                    else -> androidx.compose.ui.graphics.Color.Gray
-                }
-                val ring = androidx.compose.ui.graphics.Color(memberColorFor(uid))
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clickable(enabled = loc != null, onClick = { onFocus(uid) })
-                        .alpha(if (loc != null) 1f else 0.45f)
-                ) {
-                    Box(
-                        modifier = Modifier.border(2.dp, ring, CircleShape)
-                    ) {
-                        Avatar(name = name, photo = photoBitmaps[uid], sizeDp = 40)
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(12.dp)
-                                .background(dot, CircleShape)
-                                .border(2.dp, androidx.compose.ui.graphics.Color.White, CircleShape)
-                        )
-                    }
-                    Text(
-                        name.split(" ").firstOrNull().orEmpty(),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun Avatar(name: String, photo: Bitmap?, sizeDp: Int) {
     if (photo != null) {
@@ -1291,6 +1209,7 @@ private fun fmtDur(ms: Long): String {
 @Composable
 private fun PlacesPanel(
     places: List<Place>,
+    onSaveOffline: () -> Unit,
     onFlyTo: (Place) -> Unit
 ) {
     val context = LocalContext.current
@@ -1311,6 +1230,14 @@ private fun PlacesPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        item {
+            Button(
+                onClick = onSaveOffline,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("⏬ Save visible map for offline")
+            }
         }
         items(places, key = { it.id }) { place ->
             Card(
