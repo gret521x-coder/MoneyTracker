@@ -401,12 +401,11 @@ object AlarmPlayer {
         runCatching { sysBeep?.stop() }
         runCatching {
             val appCtx = ctx.applicationContext
-            val rm = android.media.RingtoneManager
-            val uri = rm.getDefaultUri(rm.TYPE_ALARM)
-                ?: rm.getDefaultUri(rm.TYPE_NOTIFICATION)
-                ?: rm.getDefaultUri(rm.TYPE_RINGTONE)
+            val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+                ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
                 ?: return
-            sysBeep = rm.getRingtone(appCtx, uri)?.also { it.play() }
+            sysBeep = android.media.RingtoneManager.getRingtone(appCtx, uri)?.also { it.play() }
         }
     }
 
