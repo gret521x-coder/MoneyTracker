@@ -100,6 +100,7 @@ FEATURES
 • v2.48 clean map: place labels, zoom buttons, and member strip removed; offline-save moves to Places
 • v2.49 family polish: GPS-truth activity, Currently-at-place rows, Loanable renamed to Credits, built-in zoom off
 • v2.50 member rows: At-place tag moves beside the name
+• v2.51 clean map finale: pin info bubbles removed
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
