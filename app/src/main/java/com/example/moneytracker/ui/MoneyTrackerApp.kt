@@ -164,8 +164,10 @@ fun MoneyTrackerApp(
     var showBudgetDialog by remember { mutableStateOf(false) }
     var showMoneyEdit by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
+    var transferMode by remember { mutableIntStateOf(0) }
     val savings by FamilySync.savings.collectAsState()
     val loanable by FamilySync.loanable.collectAsState()
+    val loaned by FamilySync.loaned.collectAsState()
     val opening by FamilySync.opening.collectAsState()
     var showPaydayDialog by remember { mutableStateOf(false) }
     var paydayTick by remember { mutableIntStateOf(0) }
@@ -409,8 +411,9 @@ fun MoneyTrackerApp(
                         familyCode = familyCode,
                         savings = savings,
                         onEditSavings = { showMoneyEdit = true },
-                        onTransfer = { showTransferDialog = true },
+                        onTransfer = { m -> transferMode = m; showTransferDialog = true },
                         loanable = loanable,
+                        loaned = loaned,
                         onEditLoanable = { showMoneyEdit = true },
                         onEdit = {
                             editingTransaction = it
@@ -490,8 +493,9 @@ fun MoneyTrackerApp(
             balance = state.balance,
             savings = savings,
             loanable = loanable,
+            loaned = loaned,
             onDismiss = { showMoneyEdit = false },
-            onSave = { b, s, l ->
+            onSave = { b, s, l, d ->
                 showMoneyEdit = false
                 // Balance is computed (opening + ledger net): overwrite it by
                 // shifting the opening offset. No transactions = no doubles.
@@ -500,6 +504,7 @@ fun MoneyTrackerApp(
                     FamilySync.setOpening(b - net)
                     FamilySync.setSavings(s)
                     FamilySync.setLoanable(l)
+                    FamilySync.setLoaned(d)
                 }
             }
         )
@@ -510,18 +515,26 @@ fun MoneyTrackerApp(
             balance = state.balance,
             savings = savings,
             loanable = loanable,
+            loaned = loaned,
+            initialMode = transferMode,
             onDismiss = { showTransferDialog = false },
             onSave = { mode, amount ->
                 showTransferDialog = false
                 scope.launch {
-                    if (mode == 2) FamilySync.adjustLoanable(-amount)
-                    else FamilySync.adjustSavings(if (mode == 0) amount else -amount)
+                    if (mode == 2) {
+                        FamilySync.adjustLoanable(-amount)
+                        FamilySync.adjustLoaned(amount)
+                    } else if (mode == 3) {
+                        FamilySync.adjustLoaned(-amount)
+                    } else {
+                        FamilySync.adjustSavings(if (mode == 0) amount else -amount)
+                    }
                     viewModel.save(
                         TransactionEntity(
                             id = 0,
                             amountCentavos = amount,
-                            type = when (mode) { 0 -> TYPE_TRANSFER_OUT 1 -> TYPE_TRANSFER_IN else -> TYPE_LOAN },
-                            category = if (mode == 2) "Loan" else "Savings",
+                            type = when (mode) { 0 -> TYPE_TRANSFER_OUT 1 -> TYPE_TRANSFER_IN 2 -> TYPE_LOAN else -> TYPE_REPAY },
+                            category = if (mode >= 2) "Loan" else "Savings",
                             epochDay = LocalDate.now().toEpochDay(),
                             note = if (mode == 0) "→ Savings" else "→ Balance",
                             remoteId = "",
@@ -673,8 +686,9 @@ private fun MoneySection(
     familyCode: String?,
     savings: Long,
     onEditSavings: () -> Unit,
-    onTransfer: () -> Unit,
+    onTransfer: (Int) -> Unit,
     loanable: Long,
+    loaned: Long,
     onEditLoanable: () -> Unit
 ) {
     var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills
@@ -714,6 +728,7 @@ private fun MoneySection(
                     onEditSavings = onEditSavings,
                     onTransfer = onTransfer,
                     loanable = loanable,
+                    loaned = loaned,
                     onEditLoanable = onEditLoanable
                 )
             } else if (moneySubTab == 1) {
@@ -742,12 +757,14 @@ private fun Dashboard(
     familyCode: String?,
     savings: Long,
     onEditSavings: () -> Unit,
-    onTransfer: () -> Unit,
+    onTransfer: (Int) -> Unit,
     loanable: Long,
+    loaned: Long,
     onEditLoanable: () -> Unit
 ) {
     val savingsLoaded by FamilySync.savingsLoaded.collectAsState()
     val loanableLoaded by FamilySync.loanableLoaded.collectAsState()
+    val loanedLoaded by FamilySync.loanedLoaded.collectAsState()
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -833,40 +850,17 @@ private fun Dashboard(
                             )
                     )
                     Column(Modifier.padding(20.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "Available Balance",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                                Text(
-                                    money(state.balance),
-                                    style = MaterialTheme.typography.displaySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                modifier = Modifier.clickable { onEditLoanable() }
-                            ) {
-                                Text(
-                                    "Loanable",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                                Text(
-                                    if (loanableLoaded) money(loanable) else "···",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
-                        }
+                        Text(
+                            "Available Balance",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Text(
+                            money(state.balance),
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -882,7 +876,7 @@ private fun Dashboard(
                         TextButton(onClick = onEditSavings) {
                             Text("Edit", color = MaterialTheme.colorScheme.onPrimary)
                         }
-                        TextButton(onClick = onTransfer) {
+                        TextButton(onClick = { onTransfer(0) }) {
                             Text("Transfer", color = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
@@ -947,6 +941,64 @@ private fun Dashboard(
                             Text("Set a spending limit →", color = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        "🏦 Loans",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier
+                            .weight(1f)
+                            .clickable { onEditLoanable() }) {
+                            Text(
+                                "Loanable",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                if (loanableLoaded) money(loanable) else "···",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            modifier = Modifier.clickable { onEditLoanable() }
+                        ) {
+                            Text(
+                                "Loaned",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                if (loanedLoaded) money(loaned) else "···",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onTransfer(2) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Take")
+                        }
+                        OutlinedButton(
+                            onClick = { onTransfer(3) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Repay")
+                        }
                     }
                 }
             }
@@ -1519,6 +1571,7 @@ private fun TransactionRow(
                         TYPE_TRANSFER_OUT -> "Balance → Savings"
                         TYPE_TRANSFER_IN -> "Savings → Balance"
                         TYPE_LOAN -> "Loan → Balance"
+                        TYPE_REPAY -> "Balance → Loan"
                         else -> transaction.category +
                             (transaction.note.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
                     },
@@ -1536,7 +1589,7 @@ private fun TransactionRow(
                 )
             }
             Text(
-                (if (transaction.type == TYPE_TRANSFER_OUT) "−" else if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) "+" else "") + money(transaction.amountCentavos),
+                (if (transaction.type == TYPE_TRANSFER_OUT || transaction.type == TYPE_REPAY) "−" else if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) "+" else "") + money(transaction.amountCentavos),
                 fontWeight = FontWeight.Bold,
                 color = if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) {
                     Color(0xFF2F9E44)
@@ -1585,11 +1638,11 @@ private fun TransactionDialog(
                         onClick = { selectedType = TYPE_EXPENSE },
                         label = { Text("Expense") }
                     )
-                    if (existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_LOAN) {
+                    if (existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_LOAN || existing?.type == TYPE_REPAY) {
                         FilterChip(
-                            selected = selectedType == TYPE_TRANSFER_OUT || selectedType == TYPE_TRANSFER_IN || selectedType == TYPE_LOAN,
+                            selected = selectedType == TYPE_TRANSFER_OUT || selectedType == TYPE_TRANSFER_IN || selectedType == TYPE_LOAN || selectedType == TYPE_REPAY,
                             onClick = { selectedType = existing?.type ?: TYPE_EXPENSE },
-                            label = { Text(if (existing?.type == TYPE_LOAN) "Loan" else "Transfer") }
+                            label = { Text(if (existing?.type == TYPE_LOAN || existing?.type == TYPE_REPAY) "Loan" else "Transfer") }
                         )
                     }
                 }
@@ -1672,7 +1725,7 @@ private fun TransactionDialog(
                             amountCentavos = parsedAmount!!,
                             type = selectedType,
                             category = if (selectedType == TYPE_EXPENSE) selectedCategory
-                                else if (existing?.type == TYPE_INCOME || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_LOAN) existing.category
+                                else if (existing?.type == TYPE_INCOME || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_LOAN || existing?.type == TYPE_REPAY) existing.category
                                 else "Salary",
                             epochDay = selectedEpochDay,
                             note = noteText.trim(),
@@ -1739,16 +1792,19 @@ private fun MoneyEditDialog(
     balance: Long,
     savings: Long,
     loanable: Long,
+    loaned: Long,
     onDismiss: () -> Unit,
-    onSave: (newBalance: Long, newSavings: Long, newLoanable: Long) -> Unit
+    onSave: (newBalance: Long, newSavings: Long, newLoanable: Long, newLoaned: Long) -> Unit
 ) {
     var balanceText by remember(balance) { mutableStateOf(centavosToInput(balance)) }
     var savingsText by remember(savings) { mutableStateOf(centavosToInput(savings)) }
     var loanText by remember(loanable) { mutableStateOf(centavosToInput(loanable)) }
+    var loanedText by remember(loaned) { mutableStateOf(centavosToInput(loaned)) }
     val pBal = parseAmountOrZero(balanceText)
     val pSav = parseAmountOrZero(savingsText)
     val pLoan = parseAmountOrZero(loanText)
-    val allOk = pBal != null && pSav != null && pLoan != null
+    val pLoaned = parseAmountOrZero(loanedText)
+    val allOk = pBal != null && pSav != null && pLoan != null && pLoaned != null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit money") },
@@ -1782,6 +1838,15 @@ private fun MoneyEditDialog(
                     isError = loanText.isNotBlank() && pLoan == null,
                     singleLine = true
                 )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = loanedText,
+                    onValueChange = { loanedText = it },
+                    label = { Text("Loaned (owed)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = loanedText.isNotBlank() && pLoaned == null,
+                    singleLine = true
+                )
                 if (!allOk) {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -1795,7 +1860,7 @@ private fun MoneyEditDialog(
         confirmButton = {
             Button(
                 enabled = allOk,
-                onClick = { onSave(pBal!!, pSav!!, pLoan!!) }
+                onClick = { onSave(pBal!!, pSav!!, pLoan!!, pLoaned!!) }
             ) {
                 Text("Save")
             }
@@ -1814,13 +1879,15 @@ private fun TransferDialog(
     balance: Long,
     savings: Long,
     loanable: Long,
+    loaned: Long,
+    initialMode: Int = 0,
     onDismiss: () -> Unit,
     onSave: (mode: Int, amountCentavos: Long) -> Unit
 ) {
-    var mode by remember { mutableIntStateOf(0) } // 0 →Savings, 1 →Balance, 2 Loan→Balance
+    var mode by remember(initialMode) { mutableIntStateOf(initialMode) } // 0 →Savings, 1 →Balance, 2 Take, 3 Repay
     var amountText by remember { mutableStateOf("") }
     val parsedAmount = parseAmount(amountText)
-    val limit = when (mode) { 0 -> balance 1 -> savings else -> loanable }
+    val limit = when (mode) { 0 -> balance 1 -> savings 2 -> loanable else -> minOf(balance, loaned) }
     val overLimit = parsedAmount != null && parsedAmount > limit
     val badFormat = amountText.isNotBlank() && parsedAmount == null
     AlertDialog(
@@ -1829,11 +1896,17 @@ private fun TransferDialog(
         text = {
             Column {
                 Text(
-                    "Balance ${money(balance)} · Savings ${money(savings)} · Loanable ${money(loanable)}",
+                    "Balance ${money(balance)} · Savings ${money(savings)} · Loanable ${money(loanable)} · Loaned ${money(loaned)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(12.dp))
+                Text(
+                    "Move money",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = mode == 0,
@@ -1845,10 +1918,24 @@ private fun TransferDialog(
                         onClick = { mode = 1 },
                         label = { Text("→ Balance") }
                     )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Loans",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = mode == 2,
                         onClick = { mode = 2 },
-                        label = { Text("🏦 Loan") }
+                        label = { Text("🏦 Take") }
+                    )
+                    FilterChip(
+                        selected = mode == 3,
+                        onClick = { mode = 3 },
+                        label = { Text("💳 Repay") }
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -1856,7 +1943,8 @@ private fun TransferDialog(
                     when (mode) {
                         0 -> "Balance ${money(balance)} → Savings"
                         1 -> "Savings ${money(savings)} → Balance"
-                        else -> "Loanable ${money(loanable)} → Balance"
+                        2 -> "Loanable ${money(loanable)} → Balance"
+                        else -> "Balance ${money(balance)} → Loan (owe ${money(loaned)})"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1870,7 +1958,7 @@ private fun TransferDialog(
                     isError = overLimit || badFormat,
                     supportingText = {
                         if (overLimit) {
-                            Text("Only ${money(limit)} available.")
+                            Text("Only " + money(limit) + if (mode == 3) " repayable." else " available.")
                         } else if (badFormat) {
                             Text("Enter a positive amount with up to 2 decimals.")
                         }

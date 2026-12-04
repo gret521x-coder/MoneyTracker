@@ -32,6 +32,7 @@ const val TYPE_EXPENSE = "EXPENSE"
 const val TYPE_TRANSFER_OUT = "TRANSFER_OUT"
 const val TYPE_TRANSFER_IN = "TRANSFER_IN"
 const val TYPE_LOAN = "LOAN"
+const val TYPE_REPAY = "REPAY"
 
 class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = FamilyRepository(application)
@@ -77,6 +78,9 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         val loanIn = monthlyTransactions
             .filter { it.type == TYPE_LOAN }
             .sumOf { it.amountCentavos }
+        val repayOut = monthlyTransactions
+            .filter { it.type == TYPE_REPAY }
+            .sumOf { it.amountCentavos }
         val categoryExpenses = monthlyTransactions
             .filter { it.type == TYPE_EXPENSE }
             .groupBy { it.category }
@@ -93,7 +97,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
             ),
             income = income,
             expenses = expenses,
-            balance = opening + income - expenses - transferOut + transferIn + loanIn,
+            balance = opening + income - expenses - transferOut + transferIn + loanIn - repayOut,
             opening = opening,
             categoryExpenses = categoryExpenses,
             budget = budgets.firstOrNull { it.month == month.toString() }?.limitCentavos

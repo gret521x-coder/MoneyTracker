@@ -237,6 +237,13 @@ object FamilySync {
     private val _loanableLoaded = MutableStateFlow(false)
     val loanableLoaded: StateFlow<Boolean> = _loanableLoaded.asStateFlow()
 
+    private val _loaned = MutableStateFlow(0L)
+    /** Total borrowed and still owed (centavos) — grows on take, shrinks on repay. */
+    val loaned: StateFlow<Long> = _loaned.asStateFlow()
+
+    private val _loanedLoaded = MutableStateFlow(false)
+    val loanedLoaded: StateFlow<Boolean> = _loanedLoaded.asStateFlow()
+
     private val _opening = MutableStateFlow(0L)
     /** Opening-balance offset (centavos, may be negative) — the correction dial for the computed balance. */
     val opening: StateFlow<Long> = _opening.asStateFlow()
@@ -269,6 +276,7 @@ object FamilySync {
     private var billsListener: ListenerRegistration? = null
     private var savingsListener: ListenerRegistration? = null
     private var loanableListener: ListenerRegistration? = null
+    private var loanedListener: ListenerRegistration? = null
     private var openingListener: ListenerRegistration? = null
     private var checkinsListener: ListenerRegistration? = null
     private var eventsListener: ListenerRegistration? = null
@@ -875,12 +883,14 @@ object FamilySync {
         runCatching { dao.deleteAllBudgets() }
         _savings.value = 0L
         _loanable.value = 0L
+        _loaned.value = 0L
         _opening.value = 0L
         if (!ready()) {
             getKnownTx().forEach { addPending("tx:$it") }
             getKnownBudgets().forEach { addPending("b:$it") }
             queueMeta("savings", 0L)
             queueMeta("loanable", 0L)
+            queueMeta("loaned", 0L)
             queueMeta("opening", 0L)
             prefs().edit().remove(KEY_KNOWN_TX).remove(KEY_KNOWN_BUDGET).apply()
             return true
@@ -899,6 +909,7 @@ object FamilySync {
             prefs().edit().remove(KEY_KNOWN_TX).remove(KEY_KNOWN_BUDGET).apply()
             setSavings(0L)
             setLoanable(0L)
+            setLoaned(0L)
             setOpening(0L)
             true
         }.getOrDefault(false)
@@ -949,6 +960,39 @@ object FamilySync {
             }
         }
         return setLoanable(_loanable.value + deltaCentavos)
+    }
+
+    /** Sets the owed-loan total. Never touches balance directly — repay/take transactions do. */
+    suspend fun setLoaned(amountCentavos: Long): Boolean {
+        val amt = amountCentavos.coerceAtLeast(0L)
+        _loaned.value = amt
+        if (!ready()) {
+            queueMeta("loaned", amt)
+            return false
+        }
+        return runCatching {
+            metaCol().document("loaned").set(
+                mapOf(
+                    "amount" to amt,
+                    "updatedAt" to System.currentTimeMillis(),
+                    "by" to ownerName()
+                ),
+                SetOptions.merge()
+            ).await()
+        }.isSuccess
+    }
+
+    /**
+     * Moves the owed total by delta (take/repay). Clamped at zero. Same
+     * fresh-install guard as the other pots.
+     */
+    suspend fun adjustLoaned(deltaCentavos: Long): Boolean {
+        if (ready()) {
+            runCatching {
+                withTimeout(8000L) { loanedLoaded.first { it } }
+            }
+        }
+        return setLoaned(_loaned.value + deltaCentavos)
     }
 
     suspend fun markBillPaid(id: String): Boolean {
@@ -1451,6 +1495,7 @@ object FamilySync {
         billsListener?.remove()
         savingsListener?.remove()
         loanableListener?.remove()
+        loanedListener?.remove()
         openingListener?.remove()
         checkinsListener?.remove()
         eventsListener?.remove()
@@ -1713,6 +1758,10 @@ object FamilySync {
             snap?.getLong("amount")?.let { _opening.value = it }
             _openingLoaded.value = true
         }
+        loanedListener = metaCol().document("loaned").addSnapshotListener { snap, _ ->
+            snap?.getLong("amount")?.let { _loaned.value = it }
+            _loanedLoaded.value = true
+        }
         scope.launch {
             for (key in getPending().filter { it.startsWith("m:") }) {
                 val amt = key.substringAfter("=").toLongOrNull()
@@ -1721,6 +1770,7 @@ object FamilySync {
                     key.startsWith("m:savings=") -> setSavings(amt)
                     key.startsWith("m:loanable=") -> setLoanable(amt)
                     key.startsWith("m:opening=") -> setOpening(amt)
+                    key.startsWith("m:loaned=") -> setLoaned(amt)
                     else -> true
                 }
                 if (ok) removePending(key)
@@ -1870,6 +1920,7 @@ object FamilySync {
         billsListener?.remove()
         savingsListener?.remove()
         loanableListener?.remove()
+        loanedListener?.remove()
         openingListener?.remove()
         checkinsListener?.remove()
         eventsListener?.remove()
@@ -1888,6 +1939,7 @@ object FamilySync {
         billsListener = null
         savingsListener = null
         loanableListener = null
+        loanedListener = null
         openingListener = null
         checkinsListener = null
         eventsListener = null
