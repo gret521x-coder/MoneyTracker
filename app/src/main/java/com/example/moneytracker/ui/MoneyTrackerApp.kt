@@ -1309,7 +1309,7 @@ private fun Dashboard(
                                     (if (isIn) "+" else "−") + money(t.amountCentavos),
                                     fontWeight = FontWeight.Bold,
                                     color = if (isIn) {
-                                        Color(0xFF2E7D32)
+                                        incomeColor()
                                     } else {
                                         MaterialTheme.colorScheme.error
                                     }
@@ -1432,7 +1432,14 @@ private fun CategoryDonut(
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(money(total), fontWeight = FontWeight.Bold)
+                // Compact amount: full "₱12,345.67" is wider than the hole
+                // once spend passes ~₱999 and would spill over the ring.
+                Text(
+                    moneyCompact(total),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     centerSub.ifBlank { "spent" },
                     style = MaterialTheme.typography.bodySmall,
@@ -1828,7 +1835,8 @@ private fun TransactionRow(
                             (transaction.note.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
                     },
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     listOf(
@@ -1844,10 +1852,12 @@ private fun TransactionRow(
                 (if (transaction.type == TYPE_TRANSFER_OUT || transaction.type == TYPE_REPAY || transaction.type == TYPE_REPAY_SAV) "−" else if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) "+" else "") + money(transaction.amountCentavos),
                 fontWeight = FontWeight.Bold,
                 color = if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) {
-                    Color(0xFF2F9E44)
+                    incomeColor()
                 } else {
                     MaterialTheme.colorScheme.onSurface
-                }
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1880,7 +1890,9 @@ private fun TransactionDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existing == null) "Add transaction" else "Edit transaction") },
         text = {
-            Column {
+            // Scrollable: chips + fields + buttons overflow small screens
+            // and keyboard-up states without this.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = selectedType == TYPE_INCOME,
@@ -1916,17 +1928,21 @@ private fun TransactionDialog(
                     singleLine = true
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(50L, 100L, 500L, 1000L).forEach { q ->
-                        FilterChip(
-                            selected = false,
-                            onClick = {
-                                val cur = parseAmount(amountText) ?: 0L
-                                amountText = centavosToInput(cur + q * 100L)
-                            },
-                            label = { Text("+$q") }
-                        )
+                // Two per row: all four clip on 320dp screens / big fonts.
+                listOf(50L, 100L, 500L, 1000L).chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { q ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    val cur = parseAmount(amountText) ?: 0L
+                                    amountText = centavosToInput(cur + q * 100L)
+                                },
+                                label = { Text("+$q") }
+                            )
+                        }
                     }
+                    Spacer(Modifier.height(4.dp))
                 }
                 if (selectedType == TYPE_EXPENSE) {
                     Spacer(Modifier.height(12.dp))
@@ -2390,6 +2406,25 @@ private fun BudgetDialog(
             }
         }
     )
+}
+
+/** Compact pesos for tight spots (donut hole): ₱12.3k / ₱1.2M. */
+internal fun moneyCompact(centavos: Long): String {
+    val abs = kotlin.math.abs(centavos / 100.0)
+    val prefix = if (centavos < 0) "−₱" else "₱"
+    return when {
+        abs >= 1_000_000 -> prefix + String.format(Locale.US, "%.1fM", abs / 1_000_000)
+        abs >= 10_000 -> prefix + String.format(Locale.US, "%.1fk", abs / 1_000)
+        else -> money(centavos)
+    }
+}
+
+/** Income green that stays readable on light AND dark/AMOLED surfaces. */
+@Composable
+private fun incomeColor(): Color {
+    val s = MaterialTheme.colorScheme.surface
+    val dark = s.red + s.green + s.blue < 1.5f
+    return if (dark) Color(0xFF51CF66) else Color(0xFF2F9E44)
 }
 
 internal fun money(centavos: Long): String {
