@@ -71,6 +71,7 @@ import com.example.moneytracker.ai.modelLabel
 import com.example.moneytracker.ai.saveApiKey
 import com.example.moneytracker.traffic.clearTomTomKey
 import com.example.moneytracker.traffic.getTomTomKey
+import com.example.moneytracker.tracking.AlarmPlayer
 import com.example.moneytracker.traffic.saveTomTomKey
 import com.example.moneytracker.ai.saveModel
 import com.example.moneytracker.CrashLog
@@ -100,6 +101,8 @@ fun AccountDialog(
     var tomKeySaved by remember { mutableStateOf(getTomTomKey(context).isNotBlank()) }
     var tomKeyTail by remember { mutableStateOf(getTomTomKey(context).takeLast(4)) }
     var showTomDialog by remember { mutableStateOf(false) }
+    var sirenPlaying by remember { mutableStateOf(false) }
+    var sirenInfo by remember { mutableStateOf(AlarmPlayer.debugAudioState(context)) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var resetBusy by remember { mutableStateOf(false) }
     var crashLog by remember { mutableStateOf<String?>(null) }
@@ -317,6 +320,27 @@ fun AccountDialog(
                             FamilySync.setEaterOn(on)
                         }
                     )
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Siren test", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            sirenInfo,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(onClick = {
+                        if (sirenPlaying) {
+                            AlarmPlayer.stop(context)
+                            sirenPlaying = false
+                        } else {
+                            AlarmPlayer.start(context, "siren-test", "Test", "siren")
+                            sirenPlaying = true
+                        }
+                        sirenInfo = AlarmPlayer.debugAudioState(context)
+                    }) { Text(if (sirenPlaying) "Stop" else "Test") }
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
