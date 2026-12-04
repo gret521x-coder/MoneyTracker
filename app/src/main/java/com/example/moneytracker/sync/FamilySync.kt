@@ -119,7 +119,9 @@ data class Bill(
     val dueDay: Int = 1,
     val lastPaidMonth: String = "",
     val by: String = "",
-    val autoPay: Boolean = false
+    val autoPay: Boolean = false,
+    /** Kload-style prepaid load: no due day, no Paid badge — just top-ups. */
+    val prepaid: Boolean = false
 )
 
 data class Checkin(
@@ -834,7 +836,7 @@ object FamilySync {
 
     // ---------- bills ----------
 
-    suspend fun addBill(name: String, amountCentavos: Long, dueDay: Int): Boolean {
+    suspend fun addBill(name: String, amountCentavos: Long, dueDay: Int, prepaid: Boolean = false): Boolean {
         if (!ready()) return false
         return runCatching {
             billsCol().add(
@@ -844,6 +846,7 @@ object FamilySync {
                     "dueDay" to dueDay.coerceIn(1, 31),
                     "lastPaidMonth" to "",
                     "autoPay" to false,
+                    "prepaid" to prepaid,
                     "by" to ownerName(),
                     "at" to System.currentTimeMillis()
                 )
@@ -1074,6 +1077,7 @@ object FamilySync {
         val monthKey = YearMonth.from(today).toString()
         val p = prefs()
         bills.forEach { bill ->
+            if (bill.prepaid) return@forEach // Load has no due date, never nags.
             if (bill.lastPaidMonth == monthKey) return@forEach
             val dom = today.withDayOfMonth(minOf(bill.dueDay, today.lengthOfMonth()))
             val daysUntil = ChronoUnit.DAYS.between(today, dom).toInt()
@@ -1823,7 +1827,8 @@ object FamilySync {
                     dueDay = (data["dueDay"] as? Number)?.toInt() ?: 1,
                     lastPaidMonth = data["lastPaidMonth"] as? String ?: "",
                     by = data["by"] as? String ?: "",
-                    autoPay = data["autoPay"] as? Boolean ?: false
+                    autoPay = data["autoPay"] as? Boolean ?: false,
+                    prepaid = data["prepaid"] as? Boolean ?: false
                 )
             }
             _bills.value = bills

@@ -102,6 +102,7 @@ FEATURES
 • v2.50 member rows: At-place tag moves beside the name
 • v2.51 clean map finale: pin info bubbles removed
 • v2.52 1000% scan fix-all: battery/geofence/sync/trip engine + Income label, no-future dates, pin tap-focus, clip guards
+• v2.53 Kload prepaid bills: Top-up button with load amount + fee, no due dates
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
