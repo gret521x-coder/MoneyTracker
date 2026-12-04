@@ -157,7 +157,7 @@ private fun pickSuggestions(messages: List<ChatMessage>, count: Int, seed: Int):
         val k = (messages.size + seed) % fresh.size
         fresh.drop(k) + fresh.take(k)
     } else fresh
-    if (messages.isEmpty()) return rotated.take(count)
+    if (messages.isEmpty()) return rotated.take(count).map { it.text }
     val hay = messages.takeLast(4).joinToString(" ") { it.text }.lowercase()
     return rotated
         .map { tip -> tip to tip.keys.count { hay.contains(it) } }
