@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -395,40 +396,6 @@ private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float, 
 }
 
 /**
- * Map pill label for a saved place: white rounded pill with the name,
- * green border when someone's inside.
- */
-private fun placeLabelDrawable(context: Context, name: String, occupied: Boolean): Drawable {
-    val density = context.resources.displayMetrics.density
-    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 13 * density
-        color = android.graphics.Color.BLACK
-        textAlign = Paint.Align.CENTER
-    }
-    val label = "\uD83D\uDCCD $name"
-    val pillW = textPaint.measureText(label) + 24 * density
-    val pillH = 30 * density
-    val out = Bitmap.createBitmap(pillW.toInt(), pillH.toInt(), Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(out)
-    canvas.drawRoundRect(
-        0f, 0f, pillW, pillH, pillH / 2f, pillH / 2f,
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
-    )
-    val edge = 3 * density
-    canvas.drawRoundRect(
-        edge / 2f, edge / 2f, pillW - edge / 2f, pillH - edge / 2f, pillH / 2f, pillH / 2f,
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = edge
-            color = (if (occupied) 0xFF4CAF50 else 0xFF6750A4).toInt()
-        }
-    )
-    val baseline = pillH / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
-    canvas.drawText(label, pillW / 2f, baseline, textPaint)
-    return BitmapDrawable(context.resources, out)
-}
-
-/**
  * Life360-style marker: a white pill with activity emoji + speed floating
  * above the member's photo circle (or a dot in their color when no
  * photo), with a funnel tail whose tip marks the exact spot.
@@ -507,6 +474,7 @@ fun FamilyMap(
     places: List<Place> = emptyList(),
     pendingPlace: GeoPoint? = null,
     onMapLongPress: (GeoPoint) -> Unit = {},
+    downloadSeq: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -531,7 +499,6 @@ fun FamilyMap(
     val shownPos = remember { mutableMapOf<String, GeoPoint>() }
     val animators = remember { mutableMapOf<String, ValueAnimator>() }
     val pinDrawables = remember { mutableMapOf<String, Pair<String, Drawable>>() }
-    val placeLabels = remember { mutableMapOf<String, Drawable>() }
     var lastSelfPhoto by remember { mutableStateOf<Bitmap?>(null) }
 
     fun fitAll(map: MapView, points: List<GeoPoint>) {
@@ -718,6 +685,13 @@ fun FamilyMap(
         }
     }
 
+    // Offline-save requests from the Places tab (the map owns the tiles).
+    LaunchedEffect(downloadSeq) {
+        if (downloadSeq > 0) {
+            mapRef?.let { startOfflineDownload(it) }
+        }
+    }
+
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -825,25 +799,6 @@ fun FamilyMap(
                         title = "📍 ${place.name}"
                     }
                     map.overlays.add(fence)
-                    // Name label floating at the circle's north edge.
-                    val labelKey = "${place.name}|$occupied"
-                    val label = placeLabels[labelKey] ?: runCatching {
-                        placeLabelDrawable(context, place.name, occupied)
-                            .also { placeLabels[labelKey] = it }
-                    }.getOrNull()
-                    if (label != null) {
-                        map.overlays.add(
-                            Marker(map).apply {
-                                position = GeoPoint(
-                                    center.latitude + place.radius / 111_320.0,
-                                    center.longitude
-                                )
-                                icon = label
-                                title = place.name
-                                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                            }
-                        )
-                    }
                 }
                 // Pending long-press pin for the new-place dialog.
                 val pending = pendingPlace
@@ -1008,42 +963,6 @@ fun FamilyMap(
                 .align(Alignment.BottomStart)
                 .padding(12.dp)
         )
-        // Save-offline + fit-all buttons.
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(12.dp)
-        ) {
-            SmallFloatingActionButton(
-                onClick = { mapRef?.controller?.zoomIn() }
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "Zoom in")
-            }
-            SmallFloatingActionButton(
-                onClick = { mapRef?.controller?.zoomOut() }
-            ) {
-                Icon(Icons.Filled.Remove, contentDescription = "Zoom out")
-            }
-            SmallFloatingActionButton(
-                onClick = {
-                    val map = mapRef ?: return@SmallFloatingActionButton
-                    startOfflineDownload(map)
-                }
-            ) {
-                Icon(Icons.Filled.Download, contentDescription = "Save offline map")
-            }
-            FloatingActionButton(
-                onClick = {
-                    val map = mapRef ?: return@FloatingActionButton
-                    val points = locations.values.map { GeoPoint(it.lat, it.lng) }
-                    map.post { fitAll(map, points) }
-                }
-            ) {
-                Icon(Icons.Filled.MyLocation, contentDescription = "Fit family")
-            }
-        }
     }
 
     if (dlActive) {
