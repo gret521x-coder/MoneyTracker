@@ -516,12 +516,13 @@ fun FamilyMap(
     fun badgePin(uid: String, loc: MemberLocation): Drawable? {
         val bmp = photos[uid]
         val kmh = if (loc.speedMps >= 0) (loc.speedMps * 3.6f).roundToInt() else -1
+        val act = effectiveActivity(loc.activity, loc.speedMps)
         val fresh = System.currentTimeMillis() - loc.updatedAt < 60_000L
-        val key = loc.activity + "|" + kmh + "|" + fresh + "|" + (bmp?.let { System.identityHashCode(it) } ?: 0)
+        val key = act + "|" + kmh + "|" + fresh + "|" + (bmp?.let { System.identityHashCode(it) } ?: 0)
         val cached = pinDrawables[uid]
         if (cached != null && cached.first == key) return cached.second
         return runCatching {
-            activityBadgeDrawable(context, bmp, loc.activity, kmh, fresh, memberColorFor(uid))
+            activityBadgeDrawable(context, bmp, act, kmh, fresh, memberColorFor(uid))
                 .also { pinDrawables[uid] = key to it }
         }.getOrNull()
     }
@@ -571,10 +572,11 @@ fun FamilyMap(
             val badge = badgePin(uid, loc)
             val marker = Marker(map).apply {
                 title = names[uid]?.takeIf { it.isNotBlank() } ?: loc.name.ifBlank { "Family" }
-                val winSpeed = if (loc.speedMps >= 0 && loc.activity != "still") {
+                val act = effectiveActivity(loc.activity, loc.speedMps)
+                val winSpeed = if (loc.speedMps >= 0 && act != "still") {
                     " ${(loc.speedMps * 3.6f).roundToInt()} km/h"
                 } else ""
-                snippet = "${activityEmoji(loc.activity)}${activityLabel(loc.activity)}$winSpeed · ${timeAgo(loc.updatedAt)}$battery"
+                snippet = "${activityEmoji(act)}${activityLabel(act)}$winSpeed · ${timeAgo(loc.updatedAt)}$battery"
                 if (badge != null) {
                     icon = badge
                 }
@@ -611,7 +613,7 @@ fun FamilyMap(
         }
         val title = if (displayNames.size <= 3) displayNames.joinToString(", ")
         else displayNames.take(2).joinToString(", ") + " +${displayNames.size - 2}"
-        val acts = members.map { it.second.activity }.distinct()
+        val acts = members.map { effectiveActivity(it.second.activity, it.second.speedMps) }.distinct()
         val freshest = members.maxOf { it.second.updatedAt }
         val atPlace = places.firstOrNull { p ->
             p.radius > 0 && members.all { (_, loc) ->
@@ -730,6 +732,8 @@ fun FamilyMap(
                     setTileSource(sourceFor(style))
                     appliedStyle = style
                     setMultiTouchControls(true)
+                    // No on-map buttons at all: pinch-zoom only, by family vote.
+                    setBuiltInZoomControls(false)
                     setUseDataConnection(!offlineMode)
                     controller.setZoom(13.0)
                     runCatching {
@@ -1011,6 +1015,18 @@ internal fun activityLabel(activity: String): String = when (activity) {
     "cycling" -> "Cycling"
     "still" -> "Still"
     else -> "Moving"
+}
+
+/**
+ * GPS-truth activity: phone sensors often report "still" in slow traffic
+ * while the GPS clearly moves. Speed overrules a stale still/blank.
+ */
+internal fun effectiveActivity(activity: String, speedMps: Float): String {
+    val kmh = if (speedMps >= 0) speedMps * 3.6f else -1f
+    if ((activity == "still" || activity.isBlank()) && kmh >= 3f) {
+        return if (kmh >= 8f) "driving" else "walking"
+    }
+    return activity
 }
 
 internal fun timeAgo(updatedAt: Long): String {

@@ -81,9 +81,9 @@ FEATURES
 • Member rename: pencil beside your name, syncs to the whole family; school check-in retired
 • Wake alarms: Max violence forces full Eater mode remotely + 200% loudness boost
 • New wake alarm sound: sad baby cry for instant wake-ups
-• Dashboard card: Loanable amount beside Available Balance, tap to edit, syncs family-wide
+• Dashboard card: Credits amount beside Available Balance, tap to edit, syncs family-wide
 • One-way Loan → Balance transfers with history, overdraft guard, and Loan filter
-• Money editor: set Balance/Savings/Loanable directly (pre-filled); Transfer shows all three; Reset money data in Account
+• Money editor: set Balance/Savings/Credits directly (pre-filled); Transfer shows all three; Reset money data in Account
 • Loans card: Loaned tracker + Take/Repay flows; 4-field money editor
 • 3D card flip: fronts show figures, backs hold the action buttons
 • Updater hardening: corrupt downloads rejected + retried; last-crash report in Account
@@ -98,6 +98,7 @@ FEATURES
 • v2.46 dashboard redesign: greeting header, month dropdown, income/expense panels, Pots & Loans card, cap-progress legend, signed recents
 • v2.47 fresh design: Gold theme + true-black AMOLED mode for all themes
 • v2.48 clean map: place labels, zoom buttons, and member strip removed; offline-save moves to Places
+• v2.49 family polish: GPS-truth activity, Currently-at-place rows, Loanable renamed to Credits, built-in zoom off
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

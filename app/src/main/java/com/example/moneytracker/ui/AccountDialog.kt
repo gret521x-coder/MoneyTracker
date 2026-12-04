@@ -492,7 +492,7 @@ fun AccountDialog(
         AlertDialog(
             onDismissRequest = { if (!resetBusy) showResetConfirm = false },
             title = { Text("Reset ALL money data?") },
-            text = { Text("Balance, savings, loanable, transactions, and budgets go back to zero on every family phone. Bills, payday, and family setup stay. This cannot be undone.") },
+            text = { Text("Balance, savings, credits, transactions, and budgets go back to zero on every family phone. Bills, payday, and family setup stay. This cannot be undone.") },
             confirmButton = {
                 Button(
                     enabled = !resetBusy,
