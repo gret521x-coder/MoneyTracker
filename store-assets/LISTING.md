@@ -93,6 +93,7 @@ FEATURES
 • v2.41 bug-fix batch: lifetime balance, atomic pots/transfers, bill double-pay guard, delete-undo, numeric keyboards
 • v2.42 mega-batch: per-category budgets, tracking health, history search, duplicate guard, repay-from-savings + revolving refill
 • v2.43 sync-fix batch: budget merge guard, offline caps upload, deleted caps stay deleted, 10x fewer writes
+• v2.44 map overlay rebuild: member strip, per-member colors, place labels, occupied zones, stale dimming
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

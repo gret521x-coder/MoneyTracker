@@ -18,6 +18,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,6 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -354,6 +358,23 @@ fun FamilyScreen(session: SessionViewModel) {
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 8.dp)
+                )
+            }
+            if (memberUids.isNotEmpty()) {
+                MemberStripOverlay(
+                    memberUids = memberUids,
+                    memberNames = memberNames,
+                    locations = locations,
+                    photoBitmaps = photoBitmaps,
+                    onFocus = { uid ->
+                        focusPoint = null
+                        focusUid = uid
+                        focusSeq++
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 88.dp, bottom = 12.dp)
                 )
             }
         }
@@ -890,6 +911,74 @@ private fun MemberRow(
                     }
                 ) {
                     Text("Maps")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Map overlay strip: one tap-to-focus chip per member with a live status
+ * dot, ringed in the member's color. Rebuilds the old map overlay as
+ * something genuinely useful (the SOS pill stays in the top bar).
+ */
+@Composable
+private fun MemberStripOverlay(
+    memberUids: List<String>,
+    memberNames: Map<String, String>,
+    locations: Map<String, MemberLocation>,
+    photoBitmaps: Map<String, Bitmap>,
+    onFocus: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        tonalElevation = 4.dp,
+        modifier = modifier
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            for (uid in memberUids) {
+                val loc = locations[uid]
+                val name = memberNames[uid]?.takeIf { it.isNotBlank() }
+                    ?: loc?.name?.takeIf { it.isNotBlank() } ?: "Family"
+                val ageMs = if (loc != null) System.currentTimeMillis() - loc.updatedAt else Long.MAX_VALUE
+                val dot = when {
+                    loc == null -> androidx.compose.ui.graphics.Color.Gray
+                    ageMs < 120_000L -> androidx.compose.ui.graphics.Color(0xFF4CAF50)
+                    ageMs < 900_000L -> androidx.compose.ui.graphics.Color(0xFFFF9800)
+                    else -> androidx.compose.ui.graphics.Color.Gray
+                }
+                val ring = androidx.compose.ui.graphics.Color(memberColorFor(uid))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clickable(enabled = loc != null, onClick = { onFocus(uid) })
+                        .alpha(if (loc != null) 1f else 0.45f)
+                ) {
+                    Box(
+                        modifier = Modifier.border(2.dp, ring, CircleShape)
+                    ) {
+                        Avatar(name = name, photo = photoBitmaps[uid], sizeDp = 40)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(12.dp)
+                                .background(dot, CircleShape)
+                                .border(2.dp, androidx.compose.ui.graphics.Color.White, CircleShape)
+                        )
+                    }
+                    Text(
+                        name.split(" ").firstOrNull().orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
                 }
             }
         }

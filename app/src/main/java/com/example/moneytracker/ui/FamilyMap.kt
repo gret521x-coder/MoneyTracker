@@ -182,7 +182,8 @@ private val trailColors = listOf(
     0xFF00BCD4.toInt()
 )
 
-private fun trailColorFor(uid: String): Int =
+/** One stable color per member: trails, pin tails, and the map strip all agree. */
+internal fun memberColorFor(uid: String): Int =
     trailColors[(uid.hashCode() and Int.MAX_VALUE) % trailColors.size]
 
 /** Trail point with timestamp, so gaps split instead of drawing city slashes. */
@@ -346,24 +347,25 @@ private fun badgeLabel(activity: String, kmh: Int, fresh: Boolean): String {
     }
 }
 
-/** Purple dot pin (avatar-style fallback when the member has no photo). */
-private fun dotPinBitmap(context: Context, sizePx: Int): Bitmap {
+/** Dot pin in the member's color (avatar-style fallback when no photo). */
+private fun dotPinBitmap(context: Context, sizePx: Int, color: Int = 0xFF6750A4.toInt()): Bitmap {
     val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     paint.color = android.graphics.Color.WHITE
     canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f, paint)
-    paint.color = 0xFF6750A4.toInt()
+    paint.color = color
     val border = 3 * context.resources.displayMetrics.density
     canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f - border, paint)
     return out
 }
 
 /**
- * Teardrop tail under a pin face: white-bordered purple funnel whose tip is
- * the exact geo-point (markers anchor bottom-center, so the tip never lies).
+ * Teardrop tail under a pin face: white-bordered funnel in the member's
+ * color whose tip is the exact geo-point (markers anchor bottom-center,
+ * so the tip never lies).
  */
-private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float) {
+private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float, tailColor: Int = 0xFF6750A4.toInt()) {
     val tailW = 22 * density
     val tailH = 15 * density
     val border = 3 * density
@@ -380,7 +382,7 @@ private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float) 
         },
         paint
     )
-    paint.color = 0xFF6750A4.toInt()
+    paint.color = tailColor
     canvas.drawPath(
         Path().apply {
             moveTo(cx - tailW / 2f + border, topY)
@@ -393,16 +395,51 @@ private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float) 
 }
 
 /**
+ * Map pill label for a saved place: white rounded pill with the name,
+ * green border when someone's inside.
+ */
+private fun placeLabelDrawable(context: Context, name: String, occupied: Boolean): Drawable {
+    val density = context.resources.displayMetrics.density
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 13 * density
+        color = android.graphics.Color.BLACK
+        textAlign = Paint.Align.CENTER
+    }
+    val label = "\uD83D\uDCCD $name"
+    val pillW = textPaint.measureText(label) + 24 * density
+    val pillH = 30 * density
+    val out = Bitmap.createBitmap(pillW.toInt(), pillH.toInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    canvas.drawRoundRect(
+        0f, 0f, pillW, pillH, pillH / 2f, pillH / 2f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+    )
+    val edge = 3 * density
+    canvas.drawRoundRect(
+        edge / 2f, edge / 2f, pillW - edge / 2f, pillH - edge / 2f, pillH / 2f, pillH / 2f,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = edge
+            color = (if (occupied) 0xFF4CAF50 else 0xFF6750A4).toInt()
+        }
+    )
+    val baseline = pillH / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
+    canvas.drawText(label, pillW / 2f, baseline, textPaint)
+    return BitmapDrawable(context.resources, out)
+}
+
+/**
  * Life360-style marker: a white pill with activity emoji + speed floating
- * above the member's photo circle (or a purple dot when no photo),
- * with a funnel tail whose tip marks the exact spot.
+ * above the member's photo circle (or a dot in their color when no
+ * photo), with a funnel tail whose tip marks the exact spot.
  */
 private fun activityBadgeDrawable(
     context: Context,
     photo: Bitmap?,
     activity: String,
     kmh: Int,
-    fresh: Boolean
+    fresh: Boolean,
+    ringColor: Int
 ): Drawable {
     val density = context.resources.displayMetrics.density
     val pinSize = (56 * density).toInt().coerceAtLeast(1)
@@ -433,11 +470,18 @@ private fun activityBadgeDrawable(
     val pinBmp = if (photo != null) {
         circlePinBitmap(context, photo)
     } else {
-        dotPinBitmap(context, pinSize)
+        dotPinBitmap(context, pinSize, ringColor)
     }
     val faceLeft = (w - pinBmp.width) / 2f
     canvas.drawBitmap(pinBmp, faceLeft, faceTop, null)
-    drawPinTail(canvas, faceLeft + pinBmp.width / 2f, faceTop + pinSize, density)
+    if (!fresh) {
+        // Stale pins grey out so a dead phone never looks live.
+        canvas.drawCircle(
+            faceLeft + pinBmp.width / 2f, faceTop + pinSize / 2f, pinSize / 2f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() }
+        )
+    }
+    drawPinTail(canvas, faceLeft + pinBmp.width / 2f, faceTop + pinSize, density, ringColor)
     return BitmapDrawable(context.resources, out)
 }
 
@@ -487,6 +531,7 @@ fun FamilyMap(
     val shownPos = remember { mutableMapOf<String, GeoPoint>() }
     val animators = remember { mutableMapOf<String, ValueAnimator>() }
     val pinDrawables = remember { mutableMapOf<String, Pair<String, Drawable>>() }
+    val placeLabels = remember { mutableMapOf<String, Drawable>() }
     var lastSelfPhoto by remember { mutableStateOf<Bitmap?>(null) }
 
     fun fitAll(map: MapView, points: List<GeoPoint>) {
@@ -509,7 +554,7 @@ fun FamilyMap(
         val cached = pinDrawables[uid]
         if (cached != null && cached.first == key) return cached.second
         return runCatching {
-            activityBadgeDrawable(context, bmp, loc.activity, kmh, fresh)
+            activityBadgeDrawable(context, bmp, loc.activity, kmh, fresh, memberColorFor(uid))
                 .also { pinDrawables[uid] = key to it }
         }.getOrNull()
     }
@@ -766,16 +811,39 @@ fun FamilyMap(
                     }
                 }
                 map.overlays.removeAll { it is Marker || it is Polyline || it is Polygon }
-                // Saved-place geofence circles (tappable: name shows free).
+                // Saved-place geofence circles: green + thicker when occupied.
                 for (place in places) {
+                    val center = GeoPoint(place.lat, place.lng)
+                    val occupied = locations.values.any { loc ->
+                        GeoPoint(loc.lat, loc.lng).distanceToAsDouble(center) <= place.radius
+                    }
                     val fence = Polygon().apply {
-                        points = circlePoints(GeoPoint(place.lat, place.lng), place.radius.toDouble())
-                        fillPaint.color = 0x336750A4
-                        outlinePaint.color = 0xFF6750A4.toInt()
-                        outlinePaint.strokeWidth = 3f
+                        points = circlePoints(center, place.radius.toDouble())
+                        fillPaint.color = if (occupied) 0x334CAF50 else 0x336750A4
+                        outlinePaint.color = (if (occupied) 0xFF4CAF50 else 0xFF6750A4).toInt()
+                        outlinePaint.strokeWidth = if (occupied) 5f else 3f
                         title = "📍 ${place.name}"
                     }
                     map.overlays.add(fence)
+                    // Name label floating at the circle's north edge.
+                    val labelKey = "${place.name}|$occupied"
+                    val label = placeLabels[labelKey] ?: runCatching {
+                        placeLabelDrawable(context, place.name, occupied)
+                            .also { placeLabels[labelKey] = it }
+                    }.getOrNull()
+                    if (label != null) {
+                        map.overlays.add(
+                            Marker(map).apply {
+                                position = GeoPoint(
+                                    center.latitude + place.radius / 111_320.0,
+                                    center.longitude
+                                )
+                                icon = label
+                                title = place.name
+                                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                            }
+                        )
+                    }
                 }
                 // Pending long-press pin for the new-place dialog.
                 val pending = pendingPlace
@@ -815,7 +883,7 @@ fun FamilyMap(
                     for (seg in segs) {
                         val dayLine = Polyline().apply {
                             setPoints(seg)
-                            outlinePaint.color = trailColorFor(uid)
+                            outlinePaint.color = memberColorFor(uid)
                             outlinePaint.alpha = 110
                             outlinePaint.strokeWidth = 7f
                         }
@@ -828,7 +896,7 @@ fun FamilyMap(
                     for (seg in splitGaps(trail, 300.0, 5 * 60_000L)) {
                         val line = Polyline().apply {
                             setPoints(seg)
-                            outlinePaint.color = trailColorFor(uid)
+                            outlinePaint.color = memberColorFor(uid)
                             outlinePaint.strokeWidth = 10f
                         }
                         map.overlays.add(0, line)
