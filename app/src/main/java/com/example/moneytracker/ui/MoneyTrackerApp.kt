@@ -1313,7 +1313,6 @@ private fun MonthSelector(
     }
 }
 
-@Composable
 /** Donut legend percent: sub-1% slices show <1%, never a lying 0%. */
 private fun donutPct(amount: Long, total: Long): String {
     if (total <= 0 || amount <= 0) return "0%"
@@ -1321,6 +1320,7 @@ private fun donutPct(amount: Long, total: Long): String {
     return if (pct < 1.0) "<1%" else "${(pct + 0.5).toInt()}%"
 }
 
+@Composable
 private fun CategoryDonut(expenses: Map<String, Long>, budgets: Map<String, Long> = emptyMap()) {
     val positive = expenses.filterValues { it > 0 }
     if (positive.isEmpty()) {
