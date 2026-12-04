@@ -365,7 +365,7 @@ private fun dotPinBitmap(context: Context, sizePx: Int, color: Int = 0xFF6750A4.
  * color whose tip is the exact geo-point (markers anchor bottom-center,
  * so the tip never lies).
  */
-private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float, color: Int = 0xFF6750A4.toInt()) {
+private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float, tailColor: Int = 0xFF6750A4.toInt()) {
     val tailW = 22 * density
     val tailH = 15 * density
     val border = 3 * density
@@ -382,7 +382,7 @@ private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float, 
         },
         paint
     )
-    paint.color = color
+    paint.color = tailColor
     canvas.drawPath(
         Path().apply {
             moveTo(cx - tailW / 2f + border, topY)
