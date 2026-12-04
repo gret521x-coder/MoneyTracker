@@ -82,6 +82,7 @@ FEATURES
 • Wake alarms: Max violence forces full Eater mode remotely + 200% loudness boost
 • New wake alarm sound: sad baby cry for instant wake-ups
 • Dashboard card: Loanable amount beside Available Balance, tap to edit, syncs family-wide
+• One-way Loan → Balance transfers with history, overdraft guard, and Loan filter
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

@@ -132,6 +132,7 @@ private fun categoryEmoji(category: String): String = when (category) {
     "Shopping" -> "🛍️"
     "Salary" -> "💰"
     "Savings" -> "🔄"
+    "Loan" -> "🏦"
     else -> "📦"
 }
 
@@ -142,6 +143,7 @@ private fun categoryTint(category: String): Color = when (category) {
     "Shopping" -> Color(0xFF7048E8)
     "Salary" -> Color(0xFF2F9E44)
     "Savings" -> Color(0xFF00838F)
+    "Loan" -> Color(0xFF1971C2)
     else -> Color(0xFF3B82F6)
 }
 
@@ -503,7 +505,7 @@ fun MoneyTrackerApp(
                 scope.launch { FamilySync.setLoanable(it) }
             },
             title = "Loanable",
-            blurb = "Available loan amount — display only, balance won't change."
+            blurb = "Available loan amount. Take it via Transfer → Loan."
         )
     }
 
@@ -511,19 +513,21 @@ fun MoneyTrackerApp(
         TransferDialog(
             balance = state.balance,
             savings = savings,
+            loanable = loanable,
             onDismiss = { showTransferDialog = false },
-            onSave = { toSavings, amount ->
+            onSave = { mode, amount ->
                 showTransferDialog = false
                 scope.launch {
-                    FamilySync.adjustSavings(if (toSavings) amount else -amount)
+                    if (mode == 2) FamilySync.adjustLoanable(-amount)
+                    else FamilySync.adjustSavings(if (mode == 0) amount else -amount)
                     viewModel.save(
                         TransactionEntity(
                             id = 0,
                             amountCentavos = amount,
-                            type = if (toSavings) TYPE_TRANSFER_OUT else TYPE_TRANSFER_IN,
-                            category = "Savings",
+                            type = when (mode) { 0 -> TYPE_TRANSFER_OUT 1 -> TYPE_TRANSFER_IN else -> TYPE_LOAN },
+                            category = if (mode == 2) "Loan" else "Savings",
                             epochDay = LocalDate.now().toEpochDay(),
-                            note = if (toSavings) "→ Savings" else "→ Balance",
+                            note = if (mode == 0) "→ Savings" else "→ Balance",
                             remoteId = "",
                             owner = ""
                         )
@@ -1470,6 +1474,13 @@ private fun FilterMenu(
                     },
                     onClick = { onCategorySelected("Savings"); catExpanded = false }
                 )
+                DropdownMenuItem(
+                    text = { Text("Loan") },
+                    leadingIcon = {
+                        if (selectedCategory == "Loan") Icon(Icons.Filled.Check, contentDescription = null)
+                    },
+                    onClick = { onCategorySelected("Loan"); catExpanded = false }
+                )
             }
         }
     }
@@ -1511,6 +1522,7 @@ private fun TransactionRow(
                     when (transaction.type) {
                         TYPE_TRANSFER_OUT -> "Balance → Savings"
                         TYPE_TRANSFER_IN -> "Savings → Balance"
+                        TYPE_LOAN -> "Loan → Balance"
                         else -> transaction.category +
                             (transaction.note.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
                     },
@@ -1528,9 +1540,9 @@ private fun TransactionRow(
                 )
             }
             Text(
-                (if (transaction.type == TYPE_TRANSFER_OUT) "−" else if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN) "+" else "") + money(transaction.amountCentavos),
+                (if (transaction.type == TYPE_TRANSFER_OUT) "−" else if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) "+" else "") + money(transaction.amountCentavos),
                 fontWeight = FontWeight.Bold,
-                color = if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN) {
+                color = if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) {
                     Color(0xFF2F9E44)
                 } else {
                     MaterialTheme.colorScheme.onSurface
@@ -1577,11 +1589,11 @@ private fun TransactionDialog(
                         onClick = { selectedType = TYPE_EXPENSE },
                         label = { Text("Expense") }
                     )
-                    if (existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_TRANSFER_IN) {
+                    if (existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_LOAN) {
                         FilterChip(
-                            selected = selectedType == TYPE_TRANSFER_OUT || selectedType == TYPE_TRANSFER_IN,
+                            selected = selectedType == TYPE_TRANSFER_OUT || selectedType == TYPE_TRANSFER_IN || selectedType == TYPE_LOAN,
                             onClick = { selectedType = existing?.type ?: TYPE_EXPENSE },
-                            label = { Text("Transfer") }
+                            label = { Text(if (existing?.type == TYPE_LOAN) "Loan" else "Transfer") }
                         )
                     }
                 }
@@ -1664,7 +1676,7 @@ private fun TransactionDialog(
                             amountCentavos = parsedAmount!!,
                             type = selectedType,
                             category = if (selectedType == TYPE_EXPENSE) selectedCategory
-                                else if (existing?.type == TYPE_INCOME || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_TRANSFER_OUT) existing.category
+                                else if (existing?.type == TYPE_INCOME || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_LOAN) existing.category
                                 else "Salary",
                             epochDay = selectedEpochDay,
                             note = noteText.trim(),
@@ -1782,13 +1794,14 @@ private fun SavingsDialog(
 private fun TransferDialog(
     balance: Long,
     savings: Long,
+    loanable: Long,
     onDismiss: () -> Unit,
-    onSave: (toSavings: Boolean, amountCentavos: Long) -> Unit
+    onSave: (mode: Int, amountCentavos: Long) -> Unit
 ) {
-    var toSavings by remember { mutableStateOf(true) }
+    var mode by remember { mutableIntStateOf(0) } // 0 →Savings, 1 →Balance, 2 Loan→Balance
     var amountText by remember { mutableStateOf("") }
     val parsedAmount = parseAmount(amountText)
-    val limit = if (toSavings) balance else savings
+    val limit = when (mode) { 0 -> balance 1 -> savings else -> loanable }
     val overLimit = parsedAmount != null && parsedAmount > limit
     val badFormat = amountText.isNotBlank() && parsedAmount == null
     AlertDialog(
@@ -1798,20 +1811,28 @@ private fun TransferDialog(
             Column {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = toSavings,
-                        onClick = { toSavings = true },
+                        selected = mode == 0,
+                        onClick = { mode = 0 },
                         label = { Text("→ Savings") }
                     )
                     FilterChip(
-                        selected = !toSavings,
-                        onClick = { toSavings = false },
+                        selected = mode == 1,
+                        onClick = { mode = 1 },
                         label = { Text("→ Balance") }
+                    )
+                    FilterChip(
+                        selected = mode == 2,
+                        onClick = { mode = 2 },
+                        label = { Text("🏦 Loan") }
                     )
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    if (toSavings) "Balance ${money(balance)} → Savings"
-                    else "Savings ${money(savings)} → Balance",
+                    when (mode) {
+                        0 -> "Balance ${money(balance)} → Savings"
+                        1 -> "Savings ${money(savings)} → Balance"
+                        else -> "Loanable ${money(loanable)} → Balance"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1836,7 +1857,7 @@ private fun TransferDialog(
         confirmButton = {
             Button(
                 enabled = parsedAmount != null && !overLimit,
-                onClick = { onSave(toSavings, parsedAmount!!) }
+                onClick = { onSave(mode, parsedAmount!!) }
             ) {
                 Text("Transfer")
             }
