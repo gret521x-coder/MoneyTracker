@@ -294,6 +294,23 @@ object FamilySync {
         prefs().edit().putString(KEY_OWNER, name).apply()
     }
 
+    /**
+     * Renames this member for the whole family: local default + the shared
+     * memberNames map + my live location doc so pins agree immediately.
+     */
+    suspend fun renameMember(name: String): Boolean {
+        val clean = name.trim().take(30)
+        if (clean.isEmpty()) return false
+        setOwner(clean)
+        if (!ready()) return true
+        val uid = currentUid() ?: return true
+        return runCatching {
+            familyDoc().update("memberNames.$uid", clean).await()
+            locationsCol().document(uid)
+                .set(mapOf("name" to clean), SetOptions.merge()).await()
+        }.isSuccess
+    }
+
     private fun prefs() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun setStatus(s: String) {
         _status.value = s
