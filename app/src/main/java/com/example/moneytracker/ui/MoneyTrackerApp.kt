@@ -1327,8 +1327,9 @@ private fun History(
     var typeFilter by remember { mutableStateOf<String?>(null) }
     var categoryFilter by remember { mutableStateOf<String?>(null) }
     val filtered = remember(state.allTransactions, typeFilter, categoryFilter) {
+        val tf = typeFilter
         state.allTransactions.filter { transaction ->
-            (typeFilter == null || typeMatches(typeFilter, transaction.type)) &&
+            (tf == null || typeMatches(tf, transaction.type)) &&
                 (categoryFilter == null || transaction.category == categoryFilter)
         }
     }
