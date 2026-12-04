@@ -11,6 +11,7 @@ import android.media.MediaPlayer
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.CountDownTimer
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -49,6 +50,7 @@ object AlarmPlayer {
     private var shoutTimer: CountDownTimer? = null
     private var tts: TextToSpeech? = null
     private var playingId: String? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private var savedVolume = -1
     private var savedMusicVolume = -1
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -103,6 +105,13 @@ object AlarmPlayer {
         stop(appCtx, silent = true)
         playingId = alarmId
         runCatching {
+            // Screen-off armor: a sleeping CPU pauses MediaPlayer + timers.
+            // PARTIAL_WAKE_LOCK keeps the blast alive; 4-min fail-safe.
+            runCatching {
+                val pm = appCtx.getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MoneyTracker:alarm")
+                    .apply { acquire(TIMEOUT_MS + 60_000L) }
+            }
             val eater = forceEater || FamilySync.isEaterOn()
             val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             savedVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
@@ -147,6 +156,7 @@ object AlarmPlayer {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
             )
+            mp.setWakeMode(appCtx, PowerManager.PARTIAL_WAKE_LOCK)
             mp.isLooping = true
             mp.prepare()
             mp.start()
@@ -168,6 +178,7 @@ object AlarmPlayer {
                             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                             .build()
                     )
+                    mp2.setWakeMode(appCtx, PowerManager.PARTIAL_WAKE_LOCK)
                     mp2.isLooping = true
                     mp2.prepare()
                     mp2.setVolume(1f, 1f)
@@ -231,6 +242,8 @@ object AlarmPlayer {
                 .setContentText("Tap to open the dismiss screen.")
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentIntent(pending)
+                // Wakes the screen + launches I'M AWAKE even from screen-off.
+                .setFullScreenIntent(pending, true)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .build()
@@ -284,6 +297,10 @@ object AlarmPlayer {
         tts = null
         playingId = null
         runCatching { vibratorOf(appCtx).cancel() }
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        }
+        wakeLock = null
         if (savedVolume >= 0 || savedMusicVolume >= 0) {
             runCatching {
                 val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager

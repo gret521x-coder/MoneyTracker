@@ -982,7 +982,7 @@ fun FamilyMap(
                 }
                 // Live commute line: blue base + traffic overlays by jam size.
                 val commutePts = commute?.points ?: emptyList()
-                if (commutePts.size >= 2) {
+                if (trafficOn && commutePts.size >= 2) {
                     map.overlays.add(Polyline().apply {
                         setPoints(commutePts)
                         outlinePaint.color = android.graphics.Color.WHITE
@@ -1125,12 +1125,6 @@ fun FamilyMap(
                             "Add your free TomTom key in Account settings",
                             Toast.LENGTH_LONG
                         ).show()
-                    } else if (focus == null) {
-                        Toast.makeText(
-                            context,
-                            "Tap a member below first, then Traffic",
-                            Toast.LENGTH_LONG
-                        ).show()
                     } else if (pickCommuteEndpoints(
                             places, LocalTime.now().hour,
                             getHomePlaceId(context), getWorkPlaceId(context)
@@ -1155,7 +1149,7 @@ fun FamilyMap(
             }
             // Live commute chip: tap to fit the whole route.
             val commuteRoute = commute
-            if (commuteRoute != null && commuteRoute.points.size >= 2) {
+            if (trafficOn && commuteRoute != null && commuteRoute.points.size >= 2) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),

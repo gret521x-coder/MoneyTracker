@@ -107,6 +107,7 @@ FEATURES
 • v2.55 live commute line: TomTom traffic Work⇄Home route with jam colors + live ETA
 • v2.56 member traffic button: live route + ETA from any tapped member to Work/Home
 • v2.57 traffic fix: tag any place as Home/Work instead of name-guessing
+• v2.58 Traffic master toggle + Eater screen-off armor (wake lock, full-screen alarm)
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
