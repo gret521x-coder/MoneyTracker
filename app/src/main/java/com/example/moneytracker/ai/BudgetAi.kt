@@ -1,8 +1,15 @@
 package com.example.moneytracker.ai
 
 import android.content.Context
+import com.example.moneytracker.sync.Bill
 import com.example.moneytracker.ui.MoneyUiState
 import com.example.moneytracker.ui.TYPE_EXPENSE
+import com.example.moneytracker.ui.TYPE_INCOME
+import com.example.moneytracker.ui.TYPE_LOAN
+import com.example.moneytracker.ui.TYPE_REPAY
+import com.example.moneytracker.ui.TYPE_REPAY_SAV
+import com.example.moneytracker.ui.TYPE_TRANSFER_IN
+import com.example.moneytracker.ui.TYPE_TRANSFER_OUT
 import com.example.moneytracker.ui.money
 import com.example.moneytracker.money.PaydayStatus
 import com.example.moneytracker.money.formatPayday
@@ -70,7 +77,12 @@ fun saveModel(context: Context, model: String) {
 
 data class Insight(val emoji: String, val title: String, val body: String)
 
-fun computeInsights(state: MoneyUiState, payday: PaydayStatus? = null): List<Insight> {
+fun computeInsights(
+    state: MoneyUiState,
+    payday: PaydayStatus? = null,
+    savings: Long = 0L,
+    loaned: Long = 0L
+): List<Insight> {
     val out = mutableListOf<Insight>()
     val monthTx = state.monthlyTransactions.filter { it.type == TYPE_EXPENSE }
     if (monthTx.isEmpty()) {
@@ -118,6 +130,14 @@ fun computeInsights(state: MoneyUiState, payday: PaydayStatus? = null): List<Ins
             out += Insight("💰", "Payday ${formatPayday(payday.next)} — ${payday.daysUntil} days to go",
                 "Spent ${money(spent)} since cutoff (${money(pace)}/day).$extra")
         }
+    }
+
+    // Outstanding credit + savings envelope (pots the old insights never saw).
+    if (loaned > 0) {
+        out += Insight("💳", "${money(loaned)} borrowed", "Outstanding on the revolving credit line. Ask below for a payoff plan that fits the budget.")
+    }
+    if (savings > 0) {
+        out += Insight("🏦", "Savings envelope holds ${money(savings)}", "Separate from the wallet — don't count it as spendable.")
     }
 
     // Top category + share.
@@ -179,11 +199,31 @@ fun computeInsights(state: MoneyUiState, payday: PaydayStatus? = null): List<Ins
 // ---------- Gemini chat ----------
 
 /** Compact spending digest sent with each question (keeps token use tiny). */
-fun buildDigest(state: MoneyUiState, payday: PaydayStatus? = null, savings: Long = 0L): String {
+fun buildDigest(
+    state: MoneyUiState,
+    payday: PaydayStatus? = null,
+    savings: Long = 0L,
+    loanable: Long = 0L,
+    loaned: Long = 0L,
+    bills: List<Bill> = emptyList()
+): String {
     val monthName = state.month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US))
+    val monthKey = YearMonth.now().toString()
     val sb = StringBuilder()
     sb.append("Month: $monthName. Income ${money(state.income)}, expenses ${money(state.expenses)}. ")
-    if (savings > 0) sb.append("Savings pot ${money(savings)} (separate envelope). ")
+    sb.append("Wallet balance ${money(state.balance)} (month opened at ${money(state.opening)}). ")
+    sb.append("Savings pot ${money(savings)} (separate envelope, NOT spendable balance). ")
+    if (loanable > 0 || loaned > 0) {
+        sb.append("Revolving credit: ${money(loanable)} available, ${money(loaned)} currently borrowed. ")
+    }
+    if (bills.isNotEmpty()) {
+        sb.append("Bills: ")
+        sb.append(bills.take(8).joinToString { b ->
+            val status = if (b.prepaid) "prepaid" else if (b.lastPaidMonth == monthKey) "paid" else "UNPAID due day ${b.dueDay}"
+            "${b.name.ifBlank { "Bill" }} ${money(b.amountCentavos)} ($status)"
+        })
+        sb.append(". ")
+    }
     state.budget?.let { sb.append("Budget limit ${money(it)}. ") }
     if (state.catBudgets.isNotEmpty()) {
         sb.append("Category caps: ")
@@ -210,6 +250,28 @@ fun buildDigest(state: MoneyUiState, payday: PaydayStatus? = null, savings: Long
             val note = t.note.trim()
             money(t.amountCentavos) + " " + t.category + (if (note.isEmpty()) "" else " ($note)")
         })
+        sb.append(". ")
+    }
+    // Recent ledger lines so "what did I spend on food Tuesday?" gets a real answer.
+    val recent = state.monthlyTransactions.sortedByDescending { it.epochDay }.take(10)
+    if (recent.isNotEmpty()) {
+        val dayFmt = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+        sb.append("Recent transactions: ")
+        sb.append(recent.joinToString { t ->
+            val kind = when (t.type) {
+                TYPE_INCOME -> "in"
+                TYPE_EXPENSE -> "out"
+                TYPE_TRANSFER_OUT -> "to-savings"
+                TYPE_TRANSFER_IN -> "from-savings"
+                TYPE_LOAN -> "borrowed"
+                TYPE_REPAY, TYPE_REPAY_SAV -> "repayment"
+                else -> t.type.lowercase()
+            }
+            LocalDate.ofEpochDay(t.epochDay).format(dayFmt) +
+                " $kind ${money(t.amountCentavos)} ${t.category}" +
+                (t.note.trim().takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: "") +
+                (t.owner.trim().takeIf { it.isNotEmpty() }?.let { " by $it" } ?: "")
+        })
         sb.append(".")
     }
     return sb.toString()
@@ -234,6 +296,8 @@ suspend fun askGemini(
     if (key.isBlank()) return@withContext AiAnswer.Err("Add your free Gemini API key first — Account (top-right person icon) → AI Buddy key.")
     val model = getModel(context)
     val prompt = "You are Budget Buddy, a friendly family budgeting coach in the Philippines. " +
+        "You can see their REAL numbers below (balance, savings, credit, bills, recent transactions) — " +
+        "quote exact figures when asked, never guess or round vaguely. " +
         "Peso amounts start with ₱. Keep answers short (under 120 words), warm, practical, " +
         "with at most 3 bullet tips. Plain text only — no asterisks, no markdown, no # headers; " +
         "use • for bullets. Never invent transactions beyond this summary:\n$digest"

@@ -182,7 +182,10 @@ fun AiScreen(state: MoneyUiState) {
     var showKeyDialog by remember { mutableStateOf(false) }
     val payday = remember { currentPaydayStatus(context) }
     val savings by FamilySync.savings.collectAsState()
-    val insights = remember(state) { computeInsights(state, payday) }
+    val loanable by FamilySync.loanable.collectAsState()
+    val loaned by FamilySync.loaned.collectAsState()
+    val bills by FamilySync.bills.collectAsState()
+    val insights = remember(state, savings, loaned) { computeInsights(state, payday, savings, loaned) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var input by remember { mutableStateOf("") }
     var thinking by remember { mutableStateOf(false) }
@@ -205,7 +208,7 @@ fun AiScreen(state: MoneyUiState) {
         thinking = true
         scope.launch {
             val history = messages.dropLast(1).toList()
-            when (val ans = askGemini(context, buildDigest(state, payday, savings), history, q)) {
+            when (val ans = askGemini(context, buildDigest(state, payday, savings, loanable, loaned, bills), history, q)) {
                 is AiAnswer.Ok -> messages += ChatMessage(false, ans.text)
                 is AiAnswer.Err -> messages += ChatMessage(false, "⚠️ " + ans.text)
             }
