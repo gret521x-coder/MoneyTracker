@@ -55,6 +55,9 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
     var name by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
     var dueDayText by remember { mutableStateOf("") }
+    // Inline 1-31 guard: typos like 99 flag instantly, never silently coerce.
+    val dueDayNum = dueDayText.toIntOrNull()
+    val dueDayError = dueDayText.isNotBlank() && (dueDayNum == null || dueDayNum !in 1..31)
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -165,7 +168,11 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
                             label = { Text("Due day of month (1-31)") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            isError = dueDayError,
+                            supportingText = {
+                                if (dueDayError) Text("Due day must be 1-31")
+                            }
                         )
                         if (message != null) {
                             Spacer(Modifier.height(4.dp))
@@ -178,7 +185,7 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
-                                enabled = !saving,
+                                enabled = !saving && !dueDayError,
                                 onClick = {
                                     scope.launch {
                                         saving = true
