@@ -1,6 +1,8 @@
 package com.example.moneytracker.ui
 
 import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
@@ -80,7 +83,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -817,8 +822,22 @@ private fun Dashboard(
             MonthSelector(state = state, onShift = onShiftMonth)
         }
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Box {
+            var moneyFlipped by remember { mutableStateOf(false) }
+            val moneyRot by animateFloatAsState(
+                targetValue = if (moneyFlipped) 180f else 0f,
+                animationSpec = tween(600),
+                label = "moneyFlip"
+            )
+            val flipDensity = LocalDensity.current.density
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        rotationY = moneyRot
+                        cameraDistance = 12f * flipDensity
+                    }
+            ) {
+                if (moneyRot <= 90f) Box {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
@@ -850,6 +869,21 @@ private fun Dashboard(
                             )
                     )
                     Column(Modifier.padding(20.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            IconButton(
+                                onClick = { moneyFlipped = true },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Refresh,
+                                    contentDescription = "Flip card",
+                                    tint = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
                         Text(
                             "Available Balance",
                             style = MaterialTheme.typography.labelLarge,
@@ -873,12 +907,6 @@ private fun Dashboard(
                             color = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = onEditSavings) {
-                            Text("Edit", color = MaterialTheme.colorScheme.onPrimary)
-                        }
-                        TextButton(onClick = { onTransfer(0) }) {
-                            Text("Transfer", color = MaterialTheme.colorScheme.onPrimary)
-                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -942,17 +970,89 @@ private fun Dashboard(
                         }
                     }
                     }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { rotationY = 180f }
+                            .background(MaterialTheme.colorScheme.primary)
+                    ) {
+                        Column(Modifier.padding(20.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "⚙️ Card actions",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                IconButton(
+                                    onClick = { moneyFlipped = false },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Refresh,
+                                        contentDescription = "Flip back",
+                                        tint = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { moneyFlipped = false; onEditSavings() },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("✏️ Edit money figures")
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { moneyFlipped = false; onTransfer(0) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("🔄 Transfer")
+                            }
+                        }
+                    }
                 }
             }
         }
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Text(
-                        "🏦 Loans",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+            var loanFlipped by remember { mutableStateOf(false) }
+            val loanRot by animateFloatAsState(
+                targetValue = if (loanFlipped) 180f else 0f,
+                animationSpec = tween(600),
+                label = "loanFlip"
+            )
+            val loanDensity = LocalDensity.current.density
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        rotationY = loanRot
+                        cameraDistance = 12f * loanDensity
+                    }
+            ) {
+                if (loanRot <= 90f) Column(modifier = Modifier.padding(20.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "🏦 Loans",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(
+                            onClick = { loanFlipped = true },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Flip card")
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier
@@ -985,19 +1085,51 @@ private fun Dashboard(
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { onTransfer(2) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Take")
-                        }
-                        OutlinedButton(
-                            onClick = { onTransfer(3) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Repay")
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { rotationY = 180f }
+                    ) {
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "⚙️ Loan actions",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                IconButton(
+                                    onClick = { loanFlipped = false },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = "Flip back")
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { loanFlipped = false; onTransfer(2) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("🏦 Take loan")
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { loanFlipped = false; onTransfer(3) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("💳 Repay loan")
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            TextButton(
+                                onClick = { loanFlipped = false; onEditLoanable() },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Edit figures")
+                            }
                         }
                     }
                 }
