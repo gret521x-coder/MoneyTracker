@@ -358,6 +358,16 @@ fun MoneyTrackerApp(
                                     themeMenuExpanded = false
                                 }
                             )
+                            DropdownMenuItem(
+                                text = { Text("AMOLED black") },
+                                leadingIcon = {
+                                    if (themeMode == ThemeMode.AMOLED) Icon(Icons.Filled.Check, contentDescription = null)
+                                },
+                                onClick = {
+                                    onThemeModeChange(ThemeMode.AMOLED)
+                                    themeMenuExpanded = false
+                                }
+                            )
                             HorizontalDivider()
                             AppTheme.entries.forEach { appTheme ->
                                 DropdownMenuItem(
