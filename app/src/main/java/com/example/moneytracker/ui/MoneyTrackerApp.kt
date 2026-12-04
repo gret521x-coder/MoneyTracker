@@ -490,7 +490,7 @@ fun MoneyTrackerApp(
                     state.allTransactions.filter { t ->
                         t.type == it.type && t.amountCentavos == it.amountCentavos &&
                             t.category == it.category && t.note == it.note &&
-                            t.epochDay in it.epochDay - 1..it.epochDay
+                            t.epochDay in (it.epochDay - 1)..it.epochDay
                     }
                 } else emptyList()
                 if (matches.isNotEmpty()) {
@@ -579,8 +579,12 @@ fun MoneyTrackerApp(
     }
 
     if (showMoneyEdit) {
+        // Snapshot at open: the opening shift must use the figures the
+        // user SAW, not live ones a mid-edit sync may have changed.
+        val openBalance = remember { state.balance }
+        val openOpening = remember { opening }
         MoneyEditDialog(
-            balance = state.balance,
+            balance = openBalance,
             savings = savings,
             loanable = loanable,
             loaned = loaned,
@@ -589,7 +593,7 @@ fun MoneyTrackerApp(
                 showMoneyEdit = false
                 // Balance is computed (opening + ledger net): overwrite it by
                 // shifting the opening offset. No transactions = no doubles.
-                val net = state.balance - opening
+                val net = openBalance - openOpening
                 scope.launch {
                     FamilySync.setOpening(b - net)
                     FamilySync.setSavings(s)
@@ -1309,14 +1313,22 @@ private fun MonthSelector(
     }
 }
 
+/** Donut legend percent: sub-1% slices show <1%, never a lying 0%. */
+private fun donutPct(amount: Long, total: Long): String {
+    if (total <= 0 || amount <= 0) return "0%"
+    val pct = amount * 100.0 / total
+    return if (pct < 1.0) "<1%" else "${(pct + 0.5).toInt()}%"
+}
+
 @Composable
 private fun CategoryDonut(expenses: Map<String, Long>, budgets: Map<String, Long> = emptyMap()) {
-    if (expenses.isEmpty()) {
+    val positive = expenses.filterValues { it > 0 }
+    if (positive.isEmpty()) {
         Text("No expenses this month yet.")
         return
     }
-    val total = expenses.values.sum().coerceAtLeast(1L)
-    val sorted = expenses.entries.sortedByDescending { it.value }
+    val total = positive.values.sum().coerceAtLeast(1L)
+    val sorted = positive.entries.sortedByDescending { it.value }
     val slices = sorted.take(5).mapIndexed { i, e ->
         Triple(e.key, e.value, chartColors[i % chartColors.size])
     } + (sorted.drop(5).sumOf { it.value }.takeIf { it > 0 }?.let {
@@ -1372,7 +1384,7 @@ private fun CategoryDonut(expenses: Map<String, Long>, budgets: Map<String, Long
                         maxLines = 1
                     )
                     Text(
-                        "${(amount * 100 / total).toInt()}%",
+                        donutPct(amount, total),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2249,7 +2261,7 @@ private fun BudgetDialog(
                         OutlinedTextField(
                             value = catTexts[cat].orEmpty(),
                             onValueChange = { catTexts[cat] = it },
-                            modifier = Modifier.width(110.dp),
+                            modifier = Modifier.width(132.dp),
                             placeholder = { Text("—") },
                             singleLine = true,
                             isError = catErrors.contains(cat),

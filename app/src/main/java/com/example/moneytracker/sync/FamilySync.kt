@@ -1175,6 +1175,16 @@ object FamilySync {
     private fun checkEventSoon(events: List<FamilyEvent>) {
         val today = LocalDate.now().toEpochDay()
         val p = prefs()
+        // Prune notification keys for past days (they'd pile up forever).
+        runCatching {
+            val stale = p.all.keys.filter { k ->
+                k.startsWith("eventn_") &&
+                    (k.substringAfterLast("_").toLongOrNull()?.let { it < today } == true)
+            }
+            if (stale.isNotEmpty()) {
+                p.edit().apply { stale.forEach { remove(it) } }.apply()
+            }
+        }
         events.filter { it.epochDay in today..today + 2 }.take(3).forEach { e ->
             val key = "eventn_${e.id}_${e.epochDay}"
             if (p.getBoolean(key, false)) return@forEach
