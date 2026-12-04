@@ -289,11 +289,35 @@ private fun TopUpDialog(
     val load = parseAmount(loadText)
     val fee = parseAmountOrZero(feeText)
     val total = if (load != null && fee != null) load + fee else null
+    // Official Meralco e-wallet schedule (GCash/Maya/GoTyme/…): pesos.
+    val ewalletFees = mapOf(100L to 8L, 200L to 16L, 300L to 24L, 500L to 30L, 1000L to 40L)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("⚡ Top up ${bill.name.ifBlank { "Kload" }}") },
         text = {
             Column {
+                Text(
+                    "Denomination — fee auto-fills (GCash/Maya)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                listOf(100L, 200L, 300L, 500L, 1000L).chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { denom ->
+                            FilterChip(
+                                selected = load != null && load == denom * 100L,
+                                onClick = {
+                                    loadText = denom.toString()
+                                    feeText = (ewalletFees[denom] ?: 0L).toString()
+                                },
+                                label = { Text("₱$denom") }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value = loadText,
                     onValueChange = { loadText = it },
@@ -316,6 +340,11 @@ private fun TopUpDialog(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (total != null) "Total logged: ${money(total)}" else "Enter a valid amount",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Fee editable — change it if yours differs.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
