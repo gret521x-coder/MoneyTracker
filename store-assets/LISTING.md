@@ -77,6 +77,7 @@ FEATURES
 • Smarter together pins: members inside the same place circle auto-merge ("2 at Home")
 • Savings pot beside balance: editable, independent, two-way transfers with history trail
 • Transfer polish: clear direction labels, transfer edit chip, Savings filter, fresh-install pot guard, AI knows savings
+• SOS button moves to the top bar beside themes (map overlay removed)
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

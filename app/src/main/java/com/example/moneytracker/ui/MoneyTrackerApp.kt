@@ -1,5 +1,6 @@
 package com.example.moneytracker.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -83,6 +84,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.tasks.await
 import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.data.TransactionEntity
 import com.example.moneytracker.money.PaydayStatus
@@ -164,6 +167,8 @@ fun MoneyTrackerApp(
     var paydayTick by remember { mutableIntStateOf(0) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var themeMenuExpanded by remember { mutableStateOf(false) }
+    var showSosConfirm by remember { mutableStateOf(false) }
+    var sosBusy by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -254,6 +259,11 @@ fun MoneyTrackerApp(
                     }
                 },
                 actions = {
+                    if (selectedTab == 0) {
+                        IconButton(onClick = { showSosConfirm = true }) {
+                            Text("🆘", style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
                     Box {
                         IconButton(onClick = { themeMenuExpanded = true }) {
                             Icon(Icons.Filled.DarkMode, contentDescription = "Theme")
@@ -511,6 +521,45 @@ fun MoneyTrackerApp(
             vm = viewModel,
             session = session,
             onDismiss = { showAccountDialog = false }
+        )
+    }
+
+    if (showSosConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!sosBusy) showSosConfirm = false },
+            title = { Text("Send SOS?") },
+            text = { Text("This alerts ALL family members with your current location. Only for real emergencies.") },
+            confirmButton = {
+                Button(
+                    enabled = !sosBusy,
+                    onClick = {
+                        scope.launch {
+                            sosBusy = true
+                            runCatching {
+                                val loc = LocationServices.getFusedLocationProviderClient(context)
+                                    .lastLocation.await()
+                                    ?: throw IllegalStateException("No location yet — turn sharing on first")
+                                val ok = FamilySync.sendSos(
+                                    loc.latitude, loc.longitude, FamilySync.deviceBattery(context)
+                                )
+                                if (!ok) throw IllegalStateException("Send failed — check connection & rules")
+                                Toast.makeText(context, "SOS sent to family", Toast.LENGTH_SHORT).show()
+                                showSosConfirm = false
+                            }.onFailure {
+                                Toast.makeText(context, it.message ?: "SOS failed", Toast.LENGTH_SHORT).show()
+                            }
+                            sosBusy = false
+                        }
+                    }
+                ) {
+                    Text(if (sosBusy) "Sending…" else "Send SOS")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSosConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 
