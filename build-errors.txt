@@ -1,8 +1,18 @@
 > Task :app:compileGithubDebugKotlin FAILED
-e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/ui/MoneyTrackerApp.kt:978:54 Unresolved reference 'ArrowDropDown'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:404:36 Classifier 'class RingtoneManager : Any' does not have a companion object, so it cannot be used as an expression.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:405:26 Unresolved reference 'getDefaultUri'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:405:43 Unresolved reference 'TYPE_ALARM'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:406:23 Unresolved reference 'getDefaultUri'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:406:40 Unresolved reference 'TYPE_NOTIFICATION'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:407:23 Unresolved reference 'getDefaultUri'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:407:40 Unresolved reference 'TYPE_RINGTONE'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:409:26 Unresolved reference 'getRingtone'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:409:52 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:409:57 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/tracking/AlarmPlayer.kt:409:62 Unresolved reference 'play'.
 * What went wrong:
 Execution failed for task ':app:compileGithubDebugKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileGithubDebugKotlin'.
 Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionException: A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
 Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilation error. See log for more details
-BUILD FAILED in 37s
+BUILD FAILED in 51s
