@@ -83,6 +83,7 @@ FEATURES
 • New wake alarm sound: sad baby cry for instant wake-ups
 • Dashboard card: Loanable amount beside Available Balance, tap to edit, syncs family-wide
 • One-way Loan → Balance transfers with history, overdraft guard, and Loan filter
+• Money editor: set Balance/Savings/Loanable directly (pre-filled); Transfer shows all three; Reset money data in Account
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

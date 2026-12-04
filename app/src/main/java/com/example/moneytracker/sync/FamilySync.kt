@@ -237,6 +237,13 @@ object FamilySync {
     private val _loanableLoaded = MutableStateFlow(false)
     val loanableLoaded: StateFlow<Boolean> = _loanableLoaded.asStateFlow()
 
+    private val _opening = MutableStateFlow(0L)
+    /** Opening-balance offset (centavos, may be negative) — the correction dial for the computed balance. */
+    val opening: StateFlow<Long> = _opening.asStateFlow()
+
+    private val _openingLoaded = MutableStateFlow(false)
+    val openingLoaded: StateFlow<Boolean> = _openingLoaded.asStateFlow()
+
     private val _checkins = MutableStateFlow<List<Checkin>>(emptyList())
     val checkins: StateFlow<List<Checkin>> = _checkins.asStateFlow()
 
@@ -262,6 +269,7 @@ object FamilySync {
     private var billsListener: ListenerRegistration? = null
     private var savingsListener: ListenerRegistration? = null
     private var loanableListener: ListenerRegistration? = null
+    private var openingListener: ListenerRegistration? = null
     private var checkinsListener: ListenerRegistration? = null
     private var eventsListener: ListenerRegistration? = null
     private var pollsListener: ListenerRegistration? = null
@@ -811,7 +819,10 @@ object FamilySync {
     suspend fun setLoanable(amountCentavos: Long): Boolean {
         val amt = amountCentavos.coerceAtLeast(0L)
         _loanable.value = amt
-        if (!ready()) return false
+        if (!ready()) {
+            queueMeta("loanable", amt)
+            return false
+        }
         return runCatching {
             metaCol().document("loanable").set(
                 mapOf(
@@ -824,11 +835,83 @@ object FamilySync {
         }.isSuccess
     }
 
+    /**
+     * Sets the opening-balance offset. NOT clamped — it may be negative (a
+     * correction dial, not a pot). Displayed balance = opening + ledger net,
+     * so the family can fix the figure directly without touching the ledger.
+     */
+    suspend fun setOpening(amountCentavos: Long): Boolean {
+        _opening.value = amountCentavos
+        if (!ready()) {
+            queueMeta("opening", amountCentavos)
+            return false
+        }
+        return runCatching {
+            metaCol().document("opening").set(
+                mapOf(
+                    "amount" to amountCentavos,
+                    "updatedAt" to System.currentTimeMillis(),
+                    "by" to ownerName()
+                ),
+                SetOptions.merge()
+            ).await()
+        }.isSuccess
+    }
+
+    /** Queues a meta-pot write for replay on reconnect (replaces older queued value). */
+    private fun queueMeta(pot: String, amount: Long) {
+        getPending().filter { it.startsWith("m:$pot=") }.forEach { removePending(it) }
+        addPending("m:$pot=$amount")
+    }
+
+    /**
+     * Nuclear money reset: wipes transactions + budgets locally AND in the
+     * cloud, zeroes savings/loanable/opening everywhere. Bills, payday, and
+     * family setup are untouched. Offline-safe: cloud deletes replay on
+     * reconnect via the pending queue.
+     */
+    suspend fun resetMoneyData(): Boolean {
+        runCatching { dao.deleteAllTransactions() }
+        runCatching { dao.deleteAllBudgets() }
+        _savings.value = 0L
+        _loanable.value = 0L
+        _opening.value = 0L
+        if (!ready()) {
+            getKnownTx().forEach { addPending("tx:$it") }
+            getKnownBudgets().forEach { addPending("b:$it") }
+            queueMeta("savings", 0L)
+            queueMeta("loanable", 0L)
+            queueMeta("opening", 0L)
+            prefs().edit().remove(KEY_KNOWN_TX).remove(KEY_KNOWN_BUDGET).apply()
+            return true
+        }
+        return runCatching {
+            for (chunk in txCol().get().await().documents.chunked(400)) {
+                val batch = Firebase.firestore.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+            for (chunk in budgetCol().get().await().documents.chunked(400)) {
+                val batch = Firebase.firestore.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+            prefs().edit().remove(KEY_KNOWN_TX).remove(KEY_KNOWN_BUDGET).apply()
+            setSavings(0L)
+            setLoanable(0L)
+            setOpening(0L)
+            true
+        }.getOrDefault(false)
+    }
+
     /** Sets the savings pot. Never touches balance — the two are independent. */
     suspend fun setSavings(amountCentavos: Long): Boolean {
         val amt = amountCentavos.coerceAtLeast(0L)
         _savings.value = amt
-        if (!ready()) return false
+        if (!ready()) {
+            queueMeta("savings", amt)
+            return false
+        }
         return runCatching {
             metaCol().document("savings").set(
                 mapOf(
@@ -1368,6 +1451,7 @@ object FamilySync {
         billsListener?.remove()
         savingsListener?.remove()
         loanableListener?.remove()
+        openingListener?.remove()
         checkinsListener?.remove()
         eventsListener?.remove()
         pollsListener?.remove()
@@ -1625,6 +1709,23 @@ object FamilySync {
             snap?.getLong("amount")?.let { _loanable.value = it }
             _loanableLoaded.value = true
         }
+        openingListener = metaCol().document("opening").addSnapshotListener { snap, _ ->
+            snap?.getLong("amount")?.let { _opening.value = it }
+            _openingLoaded.value = true
+        }
+        scope.launch {
+            for (key in getPending().filter { it.startsWith("m:") }) {
+                val amt = key.substringAfter("=").toLongOrNull()
+                val ok = when {
+                    amt == null -> true
+                    key.startsWith("m:savings=") -> setSavings(amt)
+                    key.startsWith("m:loanable=") -> setLoanable(amt)
+                    key.startsWith("m:opening=") -> setOpening(amt)
+                    else -> true
+                }
+                if (ok) removePending(key)
+            }
+        }
         checkinsListener = checkinsCol().orderBy("at", Query.Direction.DESCENDING).limit(30)
             .addSnapshotListener { snap, _ ->
                 if (snap == null) return@addSnapshotListener
@@ -1769,6 +1870,7 @@ object FamilySync {
         billsListener?.remove()
         savingsListener?.remove()
         loanableListener?.remove()
+        openingListener?.remove()
         checkinsListener?.remove()
         eventsListener?.remove()
         pollsListener?.remove()
@@ -1786,6 +1888,7 @@ object FamilySync {
         billsListener = null
         savingsListener = null
         loanableListener = null
+        openingListener = null
         checkinsListener = null
         eventsListener = null
         pollsListener = null

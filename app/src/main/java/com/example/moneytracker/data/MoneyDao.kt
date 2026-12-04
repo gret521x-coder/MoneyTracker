@@ -36,6 +36,12 @@ interface MoneyDao {
     @Query("DELETE FROM transactions WHERE remoteId = :remoteId")
     suspend fun deleteByRemoteId(remoteId: String)
 
+    @Query("DELETE FROM transactions")
+    suspend fun deleteAllTransactions()
+
+    @Query("DELETE FROM budgets")
+    suspend fun deleteAllBudgets()
+
     @Query("SELECT * FROM budgets WHERE month = :month LIMIT 1")
     suspend fun getBudget(month: String): BudgetEntity?
 
