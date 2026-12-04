@@ -586,7 +586,10 @@ fun FamilyScreen(session: SessionViewModel) {
                 Column {
                     Text("Their phone will blast the siren until they tap I'M AWAKE. \uD83D\uDE08")
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilterChip(
                             selected = wakeSound == "siren",
                             onClick = { wakeSound = "siren" },
@@ -596,6 +599,11 @@ fun FamilyScreen(session: SessionViewModel) {
                             selected = wakeSound == "beeps",
                             onClick = { wakeSound = "beeps" },
                             label = { Text("⏰ Beeps") }
+                        )
+                        FilterChip(
+                            selected = wakeSound == "baby",
+                            onClick = { wakeSound = "baby" },
+                            label = { Text("😭 Baby") }
                         )
                     }
                     Spacer(Modifier.height(8.dp))
