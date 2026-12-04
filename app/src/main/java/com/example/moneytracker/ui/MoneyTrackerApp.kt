@@ -882,7 +882,7 @@ private fun Dashboard(
                                 CircleShape
                             )
                     )
-                    Column(Modifier.padding(20.dp)) {
+                    Column(Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End
@@ -923,18 +923,6 @@ private fun Dashboard(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (familyCode != null) "💳 •••• ${familyCode.takeLast(4)}" else "💳 Family wallet",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Text(
-                        "CARD HOLDER  ${FamilySync.ownerName().ifBlank { "—" }}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
-                    )
-                    Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -963,7 +951,7 @@ private fun Dashboard(
                     }
                     val budgetAmt = state.budget
                     if (budgetAmt != null && budgetAmt > 0) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(8.dp))
                         LinearProgressIndicator(
                             progress = { (state.expenses.toFloat() / budgetAmt.toFloat()).coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth(),
@@ -998,7 +986,7 @@ private fun Dashboard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "⚙️ Card actions",
+                                    "🏦 Loans",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimary
@@ -1015,134 +1003,70 @@ private fun Dashboard(
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { moneyFlipped = false; onEditSavings() },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("✏️ Edit money figures")
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { moneyFlipped = false; onTransfer(0) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("🔄 Transfer")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            var loanFlipped by remember { mutableStateOf(false) }
-            val loanRot by animateFloatAsState(
-                targetValue = if (loanFlipped) 180f else 0f,
-                animationSpec = tween(600),
-                label = "loanFlip"
-            )
-            val loanDensity = LocalDensity.current.density
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        rotationY = loanRot
-                        cameraDistance = 12f * loanDensity
-                    }
-            ) {
-                if (loanRot <= 90f) Column(modifier = Modifier.padding(20.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "🏦 Loans",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        IconButton(
-                            onClick = { loanFlipped = true },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Flip card")
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier
-                            .weight(1f)
-                            .clickable { onEditLoanable() }) {
-                            Text(
-                                "Loanable",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                if (loanableLoaded) money(loanable) else "···",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            modifier = Modifier.clickable { onEditLoanable() }
-                        ) {
-                            Text(
-                                "Loaned",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                if (loanedLoaded) money(loaned) else "···",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer { rotationY = 180f }
-                    ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "⚙️ Loan actions",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                IconButton(
-                                    onClick = { loanFlipped = false },
-                                    modifier = Modifier.size(32.dp)
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onEditLoanable() }
                                 ) {
-                                    Icon(Icons.Filled.Refresh, contentDescription = "Flip back")
+                                    Text(
+                                        "Loanable",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Text(
+                                        if (loanableLoaded) money(loanable) else "···",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    modifier = Modifier.clickable { onEditLoanable() }
+                                ) {
+                                    Text(
+                                        "Loaned",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Text(
+                                        if (loanedLoaded) money(loaned) else "···",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { loanFlipped = false; onTransfer(2) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("🏦 Take loan")
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { loanFlipped = false; onTransfer(3) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("💳 Repay loan")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { moneyFlipped = false; onTransfer(2) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("🏦 Take")
+                                }
+                                Button(
+                                    onClick = { moneyFlipped = false; onTransfer(3) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("💳 Repay")
+                                }
                             }
                             Spacer(Modifier.height(4.dp))
-                            TextButton(
-                                onClick = { loanFlipped = false; onEditLoanable() },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Edit figures")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = { moneyFlipped = false; onEditSavings() },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("✏️ Edit", color = MaterialTheme.colorScheme.onPrimary)
+                                }
+                                TextButton(
+                                    onClick = { moneyFlipped = false; onTransfer(0) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("🔄 Transfer", color = MaterialTheme.colorScheme.onPrimary)
+                                }
                             }
                         }
                     }
@@ -1167,46 +1091,6 @@ private fun Dashboard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Transactions")
-                }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("💰", style = MaterialTheme.typography.headlineSmall)
-                    Column(modifier = Modifier.weight(1f)) {
-                        if (payday == null) {
-                            Text("Set your payday", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Smarter insights await",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            val spent = spentSinceCutoff(state.allTransactions, payday.last)
-                            Text(
-                                if (payday.daysUntil == 0) "🎉 Payday today (${payday.label})!"
-                                else "${formatPayday(payday.next)} · ${payday.daysUntil} days to go",
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                            Text(
-                                "Spent ${money(spent)} since ${formatPayday(payday.last)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    IconButton(onClick = onSetPayday) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Edit payday")
-                    }
                 }
             }
         }
