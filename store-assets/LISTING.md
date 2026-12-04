@@ -81,6 +81,7 @@ FEATURES
 • Member rename: pencil beside your name, syncs to the whole family; school check-in retired
 • Wake alarms: Max violence forces full Eater mode remotely + 200% loudness boost
 • New wake alarm sound: sad baby cry for instant wake-ups
+• Dashboard card: Loanable amount beside Available Balance, tap to edit, syncs family-wide
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
