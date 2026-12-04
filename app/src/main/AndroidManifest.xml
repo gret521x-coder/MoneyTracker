@@ -46,7 +46,8 @@
         <service
             android:name=".tracking.LocationShareService"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:foregroundServiceType="location"
+            android:stopWithTask="false" />
 
         <receiver
             android:name=".tracking.ActivityReceiver"

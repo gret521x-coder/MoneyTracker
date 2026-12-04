@@ -345,5 +345,22 @@ class LocationShareService : Service() {
         super.onDestroy()
     }
 
+    /**
+     * Swiped from recents: resurrect immediately so alarms + tracking live
+     * on. Best-effort (newer Androids may refuse a background FGS start —
+     * then START_STICKY + locking the app in recents still cover it).
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        runCatching {
+            if (FamilySync.sharingEnabled.value) {
+                ContextCompat.startForegroundService(
+                    applicationContext,
+                    Intent(applicationContext, LocationShareService::class.java)
+                )
+            }
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }
