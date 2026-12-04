@@ -200,6 +200,11 @@ fun MoneyTrackerApp(
     // when the background download lands. If the user backs out, the top-bar
     // icon stays badged and re-opens the installer on tap.
     fun autoLaunchInstaller(version: String, apk: File) {
+        if (!UpdateChecker.isValidApk(apk)) {
+            downloadedApk = null
+            updateError = "Download was incomplete — tap Retry."
+            return
+        }
         if (UpdateChecker.wasInstallPrompted(context, version)) return
         UpdateChecker.markInstallPrompted(context, version)
         showUpdateDialog = false
@@ -226,6 +231,8 @@ fun MoneyTrackerApp(
             downloadedApk = apk
             autoLaunchInstaller(info.versionName, apk)
         } catch (e: Exception) {
+            downloadedApk = null
+            downloadStartedFor = null
             updateError = e.message ?: "Download failed."
         } finally {
             downloading = false
@@ -646,7 +653,14 @@ fun MoneyTrackerApp(
                 val apk = downloadedApk
                 if (apk != null) {
                     Button(
-                        onClick = { UpdateChecker.installApk(context, apk) }
+                        onClick = {
+                            if (UpdateChecker.isValidApk(apk)) {
+                                UpdateChecker.installApk(context, apk)
+                            } else {
+                                downloadedApk = null
+                                updateError = "Download was incomplete — tap Retry."
+                            }
+                        }
                     ) {
                         Text("Install")
                     }

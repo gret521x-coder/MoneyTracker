@@ -10,7 +10,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.util.zip.ZipFile
 
 data class UpdateInfo(
     val versionName: String,
@@ -70,10 +72,27 @@ object UpdateChecker {
         return File(dir, "MoneyTracker-$versionName.apk")
     }
 
-    /** Returns the already-downloaded APK for this version, if any. */
+    /** True only for a complete, installable APK (zip opens + manifest present). */
+    fun isValidApk(file: File): Boolean {
+        if (!file.exists() || file.length() < 1_000_000L) return false
+        return runCatching {
+            ZipFile(file).use { zip ->
+                zip.getEntry("AndroidManifest.xml") != null
+            }
+        }.getOrDefault(false)
+    }
+
+    /** Returns the already-downloaded APK for this version, if it is valid. */
     fun cachedApk(context: Context, versionName: String): File? {
         val file = apkFileFor(context, versionName)
-        return if (file.exists() && file.length() > 0) file else null
+        if (!isValidApk(file)) {
+            // Purge stale partials (timed-out / killed mid-download) so they
+            // can never reach the installer — or block the Retry button.
+            if (file.exists()) runCatching { file.delete() }
+            runCatching { File(file.parent, file.name + ".part").delete() }
+            return null
+        }
+        return file
     }
 
     private const val PREFS = "silent_update"
@@ -95,11 +114,13 @@ object UpdateChecker {
         onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.IO) {
         val file = apkFileFor(context, update.versionName)
+        val tmp = File(file.parent, file.name + ".part")
+        runCatching { tmp.delete() }
         val connection = (URL(update.apkUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             setRequestProperty("User-Agent", "MoneyTracker-Android")
             connectTimeout = 30_000
-            readTimeout = 30_000
+            readTimeout = 60_000
         }
 
         try {
@@ -108,20 +129,40 @@ object UpdateChecker {
             }
             val total = connection.contentLengthLong.coerceAtLeast(1L)
             var downloaded = 0L
-            connection.inputStream.use { input ->
-                file.outputStream().use { output ->
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+            try {
+                connection.inputStream.use { input ->
+                    tmp.outputStream().use { output ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                        }
                     }
                 }
+            } catch (e: SocketTimeoutException) {
+                throw IllegalStateException("Download timed out — tap Retry on better Wi-Fi.")
             }
             onProgress(1f)
+            // Never present a partial file: size check + real-APK check first.
+            val expected = connection.contentLengthLong
+            if (expected > 0 && tmp.length() != expected) {
+                throw IllegalStateException("Download incomplete — tap Retry.")
+            }
+            if (!isValidApk(tmp)) {
+                throw IllegalStateException("Downloaded file is corrupt — tap Retry.")
+            }
+            runCatching { file.delete() }
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                runCatching { tmp.delete() }
+            }
             file
+        } catch (e: Exception) {
+            runCatching { tmp.delete() }
+            throw e
         } finally {
             connection.disconnect()
         }

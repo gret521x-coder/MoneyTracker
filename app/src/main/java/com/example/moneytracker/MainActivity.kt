@@ -21,6 +21,7 @@ import com.example.moneytracker.ui.theme.saveThemeMode
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         enableEdgeToEdge()
         setContent {
             var themeMode by remember { mutableStateOf(loadThemeMode(this@MainActivity)) }
