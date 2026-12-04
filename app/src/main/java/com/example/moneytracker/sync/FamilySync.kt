@@ -154,7 +154,8 @@ data class AlarmCall(
     val fromUid: String = "",
     val fromName: String = "",
     val sound: String = "siren",
-    val at: Long = 0L
+    val at: Long = 0L,
+    val force: Boolean = false
 )
 
 /**
@@ -1038,7 +1039,7 @@ object FamilySync {
 
     // ---------- wake-up alarms ----------
 
-    suspend fun sendAlarm(toUid: String, sound: String): Boolean {
+    suspend fun sendAlarm(toUid: String, sound: String, forceEater: Boolean = false): Boolean {
         if (!ready()) return false
         val uid = currentUid() ?: return false
         return runCatching {
@@ -1048,6 +1049,7 @@ object FamilySync {
                     "fromUid" to uid,
                     "fromName" to ownerName(),
                     "sound" to sound,
+                    "force" to forceEater,
                     "at" to System.currentTimeMillis()
                 )
             ).await()
@@ -1693,7 +1695,8 @@ object FamilySync {
                         fromUid = data["fromUid"] as? String ?: "",
                         fromName = data["fromName"] as? String ?: "",
                         sound = data["sound"] as? String ?: "siren",
-                        at = at
+                        at = at,
+                        force = data["force"] as? Boolean ?: false
                     )
                 }.maxByOrNull { it.at }
                 val doneId = prefs().getString(KEY_ALARM_DONE, null)

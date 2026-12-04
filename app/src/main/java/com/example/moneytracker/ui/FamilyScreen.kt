@@ -116,6 +116,7 @@ fun FamilyScreen(session: SessionViewModel) {
     val scope = rememberCoroutineScope()
     var wakeTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var wakeSound by remember { mutableStateOf("siren") }
+    var wakeForce by remember { mutableStateOf(false) }
     var wakeBusy by remember { mutableStateOf(false) }
     var wakeBlast by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
     var wakeStopFor by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -597,6 +598,20 @@ fun FamilyScreen(session: SessionViewModel) {
                             label = { Text("⏰ Beeps") }
                         )
                     }
+                    Spacer(Modifier.height(8.dp))
+                    FilterChip(
+                        selected = wakeForce,
+                        onClick = { wakeForce = !wakeForce },
+                        label = { Text("🔥 Max violence") }
+                    )
+                    if (wakeForce) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Forces full Eater mode on their phone even if it's OFF. Needs the new update on their side.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -605,15 +620,16 @@ fun FamilyScreen(session: SessionViewModel) {
                     onClick = {
                         scope.launch {
                             wakeBusy = true
-                            val ok = FamilySync.sendAlarm(target.first, wakeSound)
+                            val ok = FamilySync.sendAlarm(target.first, wakeSound, wakeForce)
                             Toast.makeText(
                                 context,
-                                if (ok) "Alarm sent \uD83D\uDEA8" else "Send failed — check connection",
+                                if (ok && wakeForce) "🔥 Max blast sent" else if (ok) "Alarm sent \uD83D\uDEA8" else "Send failed — check connection",
                                 Toast.LENGTH_SHORT
                             ).show()
                             wakeBusy = false
                             if (ok) {
                                 wakeTarget = null
+                                wakeForce = false
                                 wakeBlast = Triple(target.first, target.second, System.currentTimeMillis())
                                 wakeStopFor = target.first to target.second
                             }
