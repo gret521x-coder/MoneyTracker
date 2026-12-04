@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,6 +65,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -97,7 +99,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.tasks.await
@@ -150,7 +154,8 @@ private fun categoryEmoji(category: String): String = when (category) {
     "Kids" -> "🧒"
     "Load" -> "📱"
     "Entertainment" -> "🎬"
-    "Salary" -> "💰"
+    "Income" -> "💰"
+    "Salary" -> "💰" // legacy rows, pre-v2.52
     "Savings" -> "🔄"
     "Loan" -> "🏦"
     else -> "📦"
@@ -165,7 +170,8 @@ private fun categoryTint(category: String): Color = when (category) {
     "Kids" -> Color(0xFFFAB005)
     "Load" -> Color(0xFF15AABF)
     "Entertainment" -> Color(0xFF748FFC)
-    "Salary" -> Color(0xFF2F9E44)
+    "Income" -> Color(0xFF2F9E44)
+    "Salary" -> Color(0xFF2F9E44) // legacy rows, pre-v2.52
     "Savings" -> Color(0xFF00838F)
     "Loan" -> Color(0xFF1971C2)
     else -> Color(0xFF3B82F6)
@@ -1025,11 +1031,21 @@ private fun Dashboard(
                                 }
                             }
                         }
+                        // Long figures step down a size instead of clipping.
+                        val balanceStr = money(state.balance)
+                        val balanceStyle = when {
+                            balanceStr.length > 16 -> MaterialTheme.typography.titleLarge
+                            balanceStr.length > 11 -> MaterialTheme.typography.headlineMedium
+                            else -> MaterialTheme.typography.displaySmall
+                        }
                         Text(
-                            money(state.balance),
-                            style = MaterialTheme.typography.displaySmall,
+                            balanceStr,
+                            style = balanceStyle,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1136,21 +1152,24 @@ private fun Dashboard(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { onTransfer(2) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp)
                         ) {
-                            Text("🏦 Take")
+                            Text("🏦 Take", maxLines = 1, fontSize = 13.sp)
                         }
                         Button(
                             onClick = { onTransfer(3) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp)
                         ) {
-                            Text("💳 Repay")
+                            Text("💳 Repay", maxLines = 1, fontSize = 13.sp)
                         }
                         OutlinedButton(
                             onClick = { onTransfer(0) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp)
                         ) {
-                            Text("🔄 Transfer")
+                            Text("🔄 Transfer", maxLines = 1, fontSize = 13.sp)
                         }
                     }
                 }
@@ -1344,7 +1363,9 @@ private fun BalancePanel(
                 amount,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimary,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1481,7 +1502,8 @@ private fun History(
         val q = query.trim().lowercase()
         state.allTransactions.filter { transaction ->
             (tf == null || typeMatches(tf, transaction.type)) &&
-                (categoryFilter == null || transaction.category == categoryFilter) &&
+                (categoryFilter == null || transaction.category == categoryFilter ||
+                    (categoryFilter == "Income" && transaction.category == "Salary")) &&
                 (q.isEmpty() || matchesQuery(transaction, q))
         }
     }
@@ -1748,11 +1770,11 @@ private fun FilterMenu(
                     onClick = { onCategorySelected("Loan"); catExpanded = false }
                 )
                 DropdownMenuItem(
-                    text = { Text("Salary") },
+                    text = { Text("Income") },
                     leadingIcon = {
-                        if (selectedCategory == "Salary") Icon(Icons.Filled.Check, contentDescription = null)
+                        if (selectedCategory == "Income") Icon(Icons.Filled.Check, contentDescription = null)
                     },
-                    onClick = { onCategorySelected("Salary"); catExpanded = false }
+                    onClick = { onCategorySelected("Income"); catExpanded = false }
                 )
             }
         }
@@ -1954,7 +1976,7 @@ private fun TransactionDialog(
                             amountCentavos = parsedAmount!!,
                             type = selectedType,
                             category = if (selectedType == TYPE_EXPENSE) selectedCategory
-                                else if (selectedType == TYPE_INCOME) "Salary"
+                                else if (selectedType == TYPE_INCOME) "Income"
                                 else existing?.category ?: "Savings",
                             epochDay = selectedEpochDay,
                             note = noteText.trim(),
@@ -1986,7 +2008,12 @@ private fun TransactionDialog(
             initialSelectedDateMillis = LocalDate.ofEpochDay(selectedEpochDay)
                 .atStartOfDay(ZoneId.systemDefault())
                 .toInstant()
-                .toEpochMilli()
+                .toEpochMilli(),
+            // No future dates: a tx logged next month would vanish from view.
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                    utcTimeMillis <= System.currentTimeMillis()
+            }
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
@@ -1994,10 +2021,11 @@ private fun TransactionDialog(
                 TextButton(
                     onClick = {
                         datePickerState.selectedDateMillis?.let { millis ->
-                            selectedEpochDay = Instant.ofEpochMilli(millis)
+                            val picked = Instant.ofEpochMilli(millis)
                                 .atZone(ZoneId.systemDefault())
                                 .toLocalDate()
                                 .toEpochDay()
+                            selectedEpochDay = minOf(picked, LocalDate.now().toEpochDay())
                         }
                         showDatePicker = false
                     }

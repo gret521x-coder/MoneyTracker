@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * flowing when the app is in the background.
  *
  * Two tracking profiles, switched automatically by motion state:
- * - ECO (still): every 1 min / 25 m, balanced power.
+ * - ECO (still): every 45 s / 25 m, balanced power.
  * - LIVE (driving/walking/…): every ~5 s, high accuracy, NO displacement
  *   gate so red lights still report (speed ~0 + fresh timestamp = stopped).
  * An active trip pins LIVE until it ends — stopping never drops to ECO.
@@ -74,28 +74,49 @@ class LocationShareService : Service() {
 
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
-            val loc = result.lastLocation ?: return
+            // Fused batches under max-delay: feed EVERY fix through the trip
+            // engine in order, publish only the freshest.
+            val fixes = result.locations.ifEmpty { listOfNotNull(result.lastLocation) }
+            if (fixes.isEmpty()) return
             scope.launch {
-                val battery = FamilySync.deviceBattery(this@LocationShareService)
-                val accuracy = if (loc.hasAccuracy()) loc.accuracy else -1f
-                var speed = if (loc.hasSpeed()) loc.speed else -1f
-                if (speed < 0) {
-                    // Fix carries no speed (common on balanced-power fixes):
-                    // derive it from the previous fix.
-                    val prev = lastFix
-                    if (prev != null) {
-                        val dt = (loc.time - prev.time) / 1000f
-                        if (dt in 2f..300f) {
-                            val r = FloatArray(1)
-                            Location.distanceBetween(
-                                prev.lat, prev.lng, loc.latitude, loc.longitude, r
+                val svc = this@LocationShareService
+                val battery = FamilySync.deviceBattery(svc)
+                var speed = -1f
+                var accuracy = -1f
+                for (fix in fixes) {
+                    val acc = if (fix.hasAccuracy()) fix.accuracy else -1f
+                    var spd = if (fix.hasSpeed()) fix.speed else -1f
+                    if (spd < 0) {
+                        // Fix carries no speed (common on balanced-power fixes):
+                        // derive it from the previous fix.
+                        val prev = lastFix
+                        if (prev != null) {
+                            val dt = (fix.time - prev.time) / 1000f
+                            if (dt in 2f..300f) {
+                                val r = FloatArray(1)
+                                Location.distanceBetween(
+                                    prev.lat, prev.lng, fix.latitude, fix.longitude, r
+                                )
+                                val computed = r[0] / dt
+                                if (computed in 0f..90f) spd = computed
+                            }
+                        }
+                    }
+                    lastFix = Fix(fix.latitude, fix.longitude, fix.time)
+                    speed = spd
+                    accuracy = acc
+                    TripEngine.onFix(svc, fix.latitude, fix.longitude, fix.time, spd, acc)?.let { trip ->
+                        FamilySync.saveTrip(trip)
+                        if (trip.distanceM >= 1000) {
+                            FamilySync.publishDriveEvent(
+                                "finished",
+                                trip.endLat, trip.endLng,
+                                trip.distanceM, (trip.endAt - trip.startAt) / 1000L, trip.maxKmh
                             )
-                            val computed = r[0] / dt
-                            if (computed in 0f..90f) speed = computed
                         }
                     }
                 }
-                lastFix = Fix(loc.latitude, loc.longitude, loc.time)
+                val loc = fixes.last()
                 // GPS fallback when activity recognition is silent: infer
                 // motion from speed so Driving still shows.
                 val inferred: String? = if (FamilySync.isActivitySilent()) {
@@ -107,7 +128,6 @@ class LocationShareService : Service() {
                         else -> "still"
                     }
                 } else null
-                val svc = this@LocationShareService
                 if (TripEngine.isActive()) {
                     // Mid-trip: pin LIVE even at red lights — speed ~0 must
                     // never drop to ECO, or the pin freezes when watched.
@@ -127,16 +147,6 @@ class LocationShareService : Service() {
                     }
                 }
                 FamilySync.publishLocation(loc.latitude, loc.longitude, battery, speed, inferred, accuracy)
-                TripEngine.onFix(svc, loc.latitude, loc.longitude, loc.time, speed, accuracy)?.let { trip ->
-                    FamilySync.saveTrip(trip)
-                    if (trip.distanceM >= 1000) {
-                        FamilySync.publishDriveEvent(
-                            "finished",
-                            trip.endLat, trip.endLng,
-                            trip.distanceM, (trip.endAt - trip.startAt) / 1000L, trip.maxKmh
-                        )
-                    }
-                }
                 checkArrivals(loc.latitude, loc.longitude)
                 checkBatteryAlert(battery)
             }
@@ -145,14 +155,42 @@ class LocationShareService : Service() {
 
     private fun geoPrefs() = getSharedPreferences("geo_fence", Context.MODE_PRIVATE)
 
+    /** Consecutive outside readings per place — exits need 2 to fire. */
+    private val exitVotes = mutableMapOf<String, Int>()
+
     /** Publisher-side geofence: arriving at a saved place alerts the family. */
     private fun checkArrivals(lat: Double, lng: Double) {
         if (placesCache.isEmpty()) return
         val results = FloatArray(1)
-        val inside = placesCache.filter { place ->
+        // Hysteresis: entering needs the true fence, but leaving needs
+        // 1.5x radius + 50 m AND 2 consecutive outside fixes — GPS drift at
+        // the edge can't spam arrived/left anymore.
+        val distById = placesCache.associate { place ->
             Location.distanceBetween(lat, lng, place.lat, place.lng, results)
-            results[0] <= place.radius
-        }.map { it.id }.toSet()
+            place.id to results[0].toDouble()
+        }
+        val rawInside = distById.filter { (id, d) ->
+            d <= (placesCache.find { it.id == id }?.radius ?: 0)
+        }.keys
+        rawInside.forEach { exitVotes.remove(it) }
+        val confirmed = rawInside.toMutableSet()
+        for (id in insideNow - rawInside) {
+            val place = placesCache.find { it.id == id }
+            val dist = distById[id] ?: Double.MAX_VALUE
+            val exitR = (place?.radius ?: 0) * 1.5 + 50.0
+            if (place != null && dist <= exitR) {
+                confirmed.add(id) // Still in the hysteresis band: stay inside.
+            } else {
+                val votes = (exitVotes[id] ?: 0) + 1
+                if (votes < 2) {
+                    exitVotes[id] = votes
+                    confirmed.add(id) // First outside blip: hold the exit.
+                } else {
+                    exitVotes.remove(id)
+                }
+            }
+        }
+        val inside = confirmed
         val entered = inside - insideNow
         val exited = insideNow - inside
         if (entered.isNotEmpty() || exited.isNotEmpty()) {
@@ -181,7 +219,8 @@ class LocationShareService : Service() {
             if (armed != 100) p.edit().putInt("batt_armed", 100).apply()
             return
         }
-        val hit = listOf(15, 10, 5).firstOrNull { battery <= it } ?: return
+        // Lowest rung crossed: 8% must fire the 10% alert, not re-fire 15%.
+        val hit = listOf(15, 10, 5).filter { battery <= it }.minOrNull() ?: return
         if (hit < armed) {
             p.edit().putInt("batt_armed", hit).apply()
             scope.launch { FamilySync.publishBatteryAlert(battery) }
@@ -279,11 +318,12 @@ class LocationShareService : Service() {
                 .setMaxUpdateDelayMillis(10_000L)
                 .build()
         } else {
+            // 45 s cadence: trip starts lag one fix less, still sips battery.
             LocationRequest.Builder(
                 Priority.PRIORITY_BALANCED_POWER_ACCURACY,
-                60 * 1000L
+                45 * 1000L
             ).setMinUpdateDistanceMeters(25f)
-                .setMaxUpdateDelayMillis(2 * 60 * 1000L)
+                .setMaxUpdateDelayMillis(90 * 1000L)
                 .build()
         }
         try {

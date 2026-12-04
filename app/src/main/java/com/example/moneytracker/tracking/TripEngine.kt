@@ -12,7 +12,8 @@ import kotlin.math.roundToInt
  * slower than 8 km/h never starts a trip, so GPS drift can't fake one.)
  *
  * - Trip STARTS after 2 consecutive fixes at 8+ km/h (GPS drift can't fake
- *   sustained speed, so parked phones never start trips).
+ *   sustained speed, so parked phones never start trips) — or a single fix
+ *   at 15+ km/h, which drift can't fake either.
  * - Trip ENDS after 3+ min below 3 km/h (red lights don't end trips).
  * - Trips under 300 m or 60 s are discarded (parking-lot shuffles).
  * - Teleport segments over 500 m don't count toward distance.
@@ -26,6 +27,8 @@ import kotlin.math.roundToInt
 object TripEngine {
     private const val PREFS = "trip_engine"
     private const val START_KMH = 8f
+    /** Single-fix start threshold — GPS drift can't fake this speed. */
+    private const val START_KMH_INSTANT = 15f
     private const val STOP_KMH = 3f
     private const val START_FIXES = 2
     private const val STOP_GRACE_MS = 180_000L
@@ -81,9 +84,12 @@ object TripEngine {
         val kmh = speedMps * 3.6f
         var finished: Trip? = null
         if (!recording) {
-            if (kmh >= START_KMH) {
+            if (kmh >= START_KMH_INSTANT) {
+                // 15+ km/h can't be drift: start on the very first fix.
+                startTrip(lat, lng, time, speedMps)
+            } else if (kmh >= START_KMH) {
                 fastStreak++
-                if (fastStreak >= START_FIXES) startTrip(lat, lng, time)
+                if (fastStreak >= START_FIXES) startTrip(lat, lng, time, speedMps)
             } else {
                 fastStreak = 0
             }
@@ -122,14 +128,21 @@ object TripEngine {
         }
     }
 
-    private fun startTrip(lat: Double, lng: Double, time: Long) {
+    private fun startTrip(lat: Double, lng: Double, time: Long, speedMps: Float) {
         recording = true
         startAt = if (hasLast) lastTime else time
         distanceM = 0f
-        maxMps = 0f
+        maxMps = speedMps.coerceAtLeast(0f)
         stopSince = 0L
         points.clear()
-        if (hasLast) points.add(TripPoint(lastLat, lastLng, lastTime))
+        if (hasLast) {
+            points.add(TripPoint(lastLat, lastLng, lastTime))
+            // Backfill the opening segment — the drive started at the last
+            // fix, so its distance counts too (teleports still excluded).
+            val r = FloatArray(1)
+            Location.distanceBetween(lastLat, lastLng, lat, lng, r)
+            if (r[0] in MIN_PT_GAP_M..MAX_SEG_M) distanceM += r[0]
+        }
         points.add(TripPoint(lat, lng, time))
         fastStreak = 0
         persistNow = true
@@ -174,7 +187,9 @@ object TripEngine {
             startLng = points.first().lng,
             endLat = points.last().lat,
             endLng = points.last().lng,
-            activity = if (maxKmh >= 20) "driving" else "walking",
+            // Driving-only by design (v1): trips start at 8+ km/h, so even a
+            // traffic crawl is a drive — never mislabeled "walking" again.
+            activity = "driving",
             points = points.toList()
         )
     }

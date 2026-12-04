@@ -282,6 +282,8 @@ object FamilySync {
     private var eventsListener: ListenerRegistration? = null
     private var pollsListener: ListenerRegistration? = null
     private var alarmsListener: ListenerRegistration? = null
+    /** Family code the live listeners belong to — repeat start() is a no-op. */
+    private var startedFor: String? = null
     private var firstTxSnapshot = true
     private var firstBudgetSnapshot = true
     private var membershipRepaired = false
@@ -1554,6 +1556,10 @@ object FamilySync {
 
     fun start() {
         if (!ready()) return
+        // The tracker calls start() on every (re)start + motion flip: when
+        // the 19 listeners are already live for THIS family, keep them —
+        // tearing down re-reads + reconciles everything for nothing.
+        if (startedFor == _familyId.value && txListener != null) return
         setStatus("Syncing…")
         firstTxSnapshot = true
         firstBudgetSnapshot = true
@@ -1992,6 +1998,7 @@ object FamilySync {
                     _incomingAlarm.value = null
                 }
             }
+        startedFor = _familyId.value
     }
 
     fun stop() {
@@ -2033,6 +2040,7 @@ object FamilySync {
         eventsListener = null
         pollsListener = null
         alarmsListener = null
+        startedFor = null
     }
 
     // ----- transactions -----
