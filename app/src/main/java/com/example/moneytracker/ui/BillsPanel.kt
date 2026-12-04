@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,9 +46,11 @@ import java.time.temporal.ChronoUnit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BillsPanel(onPay: (Bill) -> Unit) {
+fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
+    val context = LocalContext.current
     val bills by FamilySync.bills.collectAsState()
     val scope = rememberCoroutineScope()
+    var payingId by remember { mutableStateOf<String?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
@@ -103,7 +107,19 @@ fun BillsPanel(onPay: (Bill) -> Unit) {
                             color = MaterialTheme.colorScheme.primary
                         )
                     } else {
-                        Button(onClick = { onPay(bill) }) { Text("Pay") }
+                        Button(
+                            enabled = payingId != bill.id,
+                            onClick = {
+                                scope.launch {
+                                    payingId = bill.id
+                                    val fresh = runCatching { onPay(bill) }.getOrDefault(false)
+                                    payingId = null
+                                    if (!fresh) {
+                                        Toast.makeText(context, "Already logged ✓", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        ) { Text(if (payingId == bill.id) "Paying…" else "Pay") }
                     }
                     FilterChip(
                         selected = bill.autoPay,

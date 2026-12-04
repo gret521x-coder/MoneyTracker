@@ -48,6 +48,8 @@ object TripEngine {
     private var lastTime = 0L
     private var hasLast = false
     private val points = mutableListOf<TripPoint>()
+    private var persistTick = 0
+    private var persistNow = false
 
     /** Fired once when a trip starts (service publishes the drive event). */
     var onTripStarted: ((lat: Double, lng: Double, at: Long) -> Unit)? = null
@@ -73,7 +75,7 @@ object TripEngine {
         if (speedMps < 0) {
             // No speed info: freeze state, but remember position for continuity.
             updateLast(lat, lng, time)
-            persist(context)
+            maybePersist(context)
             return null
         }
         val kmh = speedMps * 3.6f
@@ -99,8 +101,25 @@ object TripEngine {
             }
         }
         updateLast(lat, lng, time)
-        persist(context)
+        if (finished != null) {
+            persistNow = false
+            persist(context)
+        } else {
+            maybePersist(context)
+        }
         return finished
+    }
+
+    /**
+     * Throttled persist: every 10th fix instead of every fix (prefs writes
+     * on every GPS tick drain battery + wear flash). Trip start/finish
+     * always persist immediately via [persistNow] / the finished path.
+     */
+    private fun maybePersist(context: Context) {
+        if (persistNow || ++persistTick % 10 == 0) {
+            persistNow = false
+            persist(context)
+        }
     }
 
     private fun startTrip(lat: Double, lng: Double, time: Long) {
@@ -113,6 +132,7 @@ object TripEngine {
         if (hasLast) points.add(TripPoint(lastLat, lastLng, lastTime))
         points.add(TripPoint(lat, lng, time))
         fastStreak = 0
+        persistNow = true
         onTripStarted?.invoke(lat, lng, time)
     }
 

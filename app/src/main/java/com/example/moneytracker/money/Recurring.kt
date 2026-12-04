@@ -23,20 +23,17 @@ private suspend fun postBills(repo: FamilyRepository) {
     val current = YearMonth.from(today)
     for (bill in FamilySync.bills.value) {
         if (!bill.autoPay || bill.amountCentavos <= 0) continue
-        val months = mutableListOf<YearMonth>()
         val last = runCatching { YearMonth.parse(bill.lastPaidMonth) }.getOrNull()
-        if (last == null) {
-            months += current
-        } else {
-            var m = last.plusMonths(1)
-            while (!m.isAfter(current) && months.size < 3) {
-                months += m
-                m = m.plusMonths(1)
-            }
-        }
-        for (m in months) {
+        // Catch up oldest-first (up to a year back). Already-posted months
+        // count as covered, and lastPaidMonth advances only through months
+        // actually covered — no month is ever silently skipped.
+        var m = (last ?: current.minusMonths(1)).plusMonths(1)
+        var covered: YearMonth? = last
+        var guard = 0
+        while (!m.isAfter(current) && guard < 12) {
+            guard++
             val due = m.atDay(minOf(bill.dueDay, m.lengthOfMonth()))
-            if (due.isAfter(today)) continue
+            if (due.isAfter(today)) break
             repo.saveIfAbsent(
                 TransactionEntity(
                     amountCentavos = bill.amountCentavos,
@@ -48,10 +45,11 @@ private suspend fun postBills(repo: FamilyRepository) {
                     owner = ""
                 )
             )
+            covered = m
+            m = m.plusMonths(1)
         }
-        val currentDue = current.atDay(minOf(bill.dueDay, current.lengthOfMonth()))
-        if (!currentDue.isAfter(today) && bill.lastPaidMonth != current.toString()) {
-            FamilySync.markBillPaid(bill.id)
+        if (covered != null && covered != last) {
+            FamilySync.markBillPaidThrough(bill.id, covered.toString())
         }
     }
 }

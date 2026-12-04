@@ -84,6 +84,14 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         val repayOut = monthlyTransactions
             .filter { it.type == TYPE_REPAY }
             .sumOf { it.amountCentavos }
+        // Balance is LIFETIME (opening + everything ever): past months'
+        // surplus must survive the month flip. Income/expenses stay scoped.
+        val allIncome = transactions.filter { it.type == TYPE_INCOME }.sumOf { it.amountCentavos }
+        val allExpenses = transactions.filter { it.type == TYPE_EXPENSE }.sumOf { it.amountCentavos }
+        val allTransferOut = transactions.filter { it.type == TYPE_TRANSFER_OUT }.sumOf { it.amountCentavos }
+        val allTransferIn = transactions.filter { it.type == TYPE_TRANSFER_IN }.sumOf { it.amountCentavos }
+        val allLoanIn = transactions.filter { it.type == TYPE_LOAN }.sumOf { it.amountCentavos }
+        val allRepayOut = transactions.filter { it.type == TYPE_REPAY }.sumOf { it.amountCentavos }
         val categoryExpenses = monthlyTransactions
             .filter { it.type == TYPE_EXPENSE }
             .groupBy { it.category }
@@ -100,7 +108,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
             ),
             income = income,
             expenses = expenses,
-            balance = opening + income - expenses - transferOut + transferIn + loanIn - repayOut,
+            balance = opening + allIncome - allExpenses - allTransferOut + allTransferIn + allLoanIn - allRepayOut,
             opening = opening,
             categoryExpenses = categoryExpenses,
             budget = budgets.firstOrNull { it.month == month.toString() }?.limitCentavos
@@ -121,6 +129,78 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.delete(transaction)
         }
+    }
+
+    private fun isPotType(type: String): Boolean =
+        type == TYPE_TRANSFER_OUT || type == TYPE_TRANSFER_IN ||
+            type == TYPE_LOAN || type == TYPE_REPAY
+
+    /** Applies (+1) or reverses (-1) a transfer/loan row's pot effect. */
+    private suspend fun applyPotDelta(type: String, amountCentavos: Long, sign: Int) {
+        val a = amountCentavos * sign
+        when (type) {
+            TYPE_TRANSFER_OUT -> FamilySync.adjustSavings(a)
+            TYPE_TRANSFER_IN -> FamilySync.adjustSavings(-a)
+            TYPE_LOAN -> {
+                FamilySync.adjustLoanable(-a)
+                FamilySync.adjustLoaned(a)
+            }
+            TYPE_REPAY -> FamilySync.adjustLoaned(-a)
+        }
+    }
+
+    /**
+     * Saves an edited row, keeping pots in sync: reverses the old
+     * transfer/loan effect (if any) and applies the new one. Unchanged
+     * rows skip both. Plain income/expense rows pass straight through.
+     */
+    fun saveWithPots(newTx: TransactionEntity, oldTx: TransactionEntity?) {
+        viewModelScope.launch {
+            val oldEff = oldTx?.takeIf { isPotType(it.type) }
+            val newEff = newTx.takeIf { isPotType(it.type) }
+            val changed = oldEff?.type != newEff?.type ||
+                oldEff?.amountCentavos != newEff?.amountCentavos
+            if (oldEff != null && (newEff == null || changed)) {
+                applyPotDelta(oldEff.type, oldEff.amountCentavos, -1)
+            }
+            if (newEff != null && (oldEff == null || changed)) {
+                applyPotDelta(newEff.type, newEff.amountCentavos, 1)
+            }
+            repository.save(newTx)
+        }
+    }
+
+    /** Deletes a row, reversing its pot effect first when transfer/loan. */
+    fun deleteWithPots(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            if (isPotType(transaction.type)) {
+                applyPotDelta(transaction.type, transaction.amountCentavos, -1)
+            }
+            repository.delete(transaction)
+        }
+    }
+
+    /**
+     * Manual bill pay that can never double-log: same deterministic id as
+     * auto-pay, so a second tap (or a phone that already auto-paid) just
+     * converges. Returns true when this call logged a fresh row.
+     */
+    suspend fun payBill(billId: String, name: String, amountCentavos: Long): Boolean {
+        val month = YearMonth.now().toString()
+        val fresh = repository.saveIfAbsent(
+            TransactionEntity(
+                id = 0,
+                amountCentavos = amountCentavos,
+                type = TYPE_EXPENSE,
+                category = "Bills",
+                epochDay = LocalDate.now().toEpochDay(),
+                note = "Paid: $name",
+                remoteId = "billpay_${billId}_${month}",
+                owner = ""
+            )
+        )
+        runCatching { FamilySync.markBillPaid(billId) }
+        return fresh
     }
 
     fun setBudget(limitCentavos: Long?) {

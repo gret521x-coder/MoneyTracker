@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,8 +59,10 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -80,6 +83,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -202,7 +206,23 @@ fun MoneyTrackerApp(
     var showUpdateDialog by remember { mutableStateOf(false) }
     var downloadStartedFor by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val familyCode by session.familyId.collectAsState()
+    var lastDeleted by remember { mutableStateOf<TransactionEntity?>(null) }
+
+    fun deleteWithUndo(tx: TransactionEntity) {
+        lastDeleted = tx
+        viewModel.deleteWithPots(tx)
+        scope.launch {
+            val r = snackbarHostState.showSnackbar(
+                message = "Transaction deleted",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short
+            )
+            if (r == SnackbarResult.ActionPerformed) {
+                lastDeleted?.let { viewModel.saveWithPots(it, null) }
+                lastDeleted = null
+            }
+        }
+    }
 
     // Silent-update: fire the system installer exactly once per version, right
     // when the background download lands. If the user backs out, the top-bar
@@ -428,7 +448,6 @@ fun MoneyTrackerApp(
                             editingTransaction = null
                             showTransactionDialog = true
                         },
-                        familyCode = familyCode,
                         savings = savings,
                         onEditSavings = { showMoneyEdit = true },
                         onTransfer = { m -> transferMode = m; showTransferDialog = true },
@@ -439,21 +458,9 @@ fun MoneyTrackerApp(
                             editingTransaction = it
                             showTransactionDialog = true
                         },
-                        onDelete = viewModel::delete,
+                        onDelete = { deleteWithUndo(it) },
                         onPayBill = { bill ->
-                            viewModel.save(
-                                TransactionEntity(
-                                    id = 0,
-                                    amountCentavos = bill.amountCentavos,
-                                    type = TYPE_EXPENSE,
-                                    category = "Bills",
-                                    epochDay = LocalDate.now().toEpochDay(),
-                                    note = "Paid: ${bill.name}",
-                                    remoteId = "",
-                                    owner = ""
-                                )
-                            )
-                            scope.launch { FamilySync.markBillPaid(bill.id) }
+                            viewModel.payBill(bill.id, bill.name, bill.amountCentavos)
                         }
                     )
                 } else {
@@ -468,12 +475,12 @@ fun MoneyTrackerApp(
             existing = editingTransaction,
             onDismiss = { showTransactionDialog = false },
             onSave = {
-                viewModel.save(it)
+                viewModel.saveWithPots(it, editingTransaction)
                 showTransactionDialog = false
             },
             onDelete = editingTransaction?.let { transaction ->
                 {
-                    viewModel.delete(transaction)
+                    deleteWithUndo(transaction)
                     showTransactionDialog = false
                 }
             }
@@ -556,7 +563,7 @@ fun MoneyTrackerApp(
                             type = when (mode) { 0 -> TYPE_TRANSFER_OUT 1 -> TYPE_TRANSFER_IN 2 -> TYPE_LOAN else -> TYPE_REPAY },
                             category = if (mode >= 2) "Loan" else "Savings",
                             epochDay = LocalDate.now().toEpochDay(),
-                            note = if (mode == 0) "→ Savings" else "→ Balance",
+                            note = if (mode == 0) "→ Savings" else if (mode == 3) "→ Loan" else "→ Balance",
                             remoteId = "",
                             owner = ""
                         )
@@ -708,9 +715,8 @@ private fun MoneySection(
     onSetPayday: () -> Unit,
     onEdit: (TransactionEntity) -> Unit,
     onDelete: (TransactionEntity) -> Unit,
-    onPayBill: (Bill) -> Unit,
+    onPayBill: suspend (Bill) -> Boolean,
     onAdd: () -> Unit,
-    familyCode: String?,
     savings: Long,
     onEditSavings: () -> Unit,
     onTransfer: (Int) -> Unit,
@@ -750,7 +756,6 @@ private fun MoneySection(
                     onSetPayday = onSetPayday,
                     onViewAll = { moneySubTab = 1 },
                     onAdd = onAdd,
-                    familyCode = familyCode,
                     savings = savings,
                     onEditSavings = onEditSavings,
                     onTransfer = onTransfer,
@@ -781,7 +786,6 @@ private fun Dashboard(
     onSetPayday: () -> Unit,
     onViewAll: () -> Unit,
     onAdd: () -> Unit,
-    familyCode: String?,
     savings: Long,
     onEditSavings: () -> Unit,
     onTransfer: (Int) -> Unit,
@@ -1166,7 +1170,6 @@ private fun Dashboard(
                     Spacer(Modifier.height(4.dp))
                     val recent = state.monthlyTransactions
                         .filter { it.type == TYPE_EXPENSE }
-                        .sortedByDescending { it.epochDay }
                         .take(5)
                     if (recent.isEmpty()) {
                         Text("No expenses this month yet.")
@@ -1236,35 +1239,6 @@ private fun MonthSelector(
 }
 
 @Composable
-private fun SummaryCard(
-    title: String,
-    amountCentavos: Long,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                money(amountCentavos),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-        }
-    }
-}
-
-@Composable
 private fun CategoryDonut(expenses: Map<String, Long>) {
     if (expenses.isEmpty()) {
         Text("No expenses this month yet.")
@@ -1275,7 +1249,7 @@ private fun CategoryDonut(expenses: Map<String, Long>) {
     val slices = sorted.take(5).mapIndexed { i, e ->
         Triple(e.key, e.value, chartColors[i % chartColors.size])
     } + (sorted.drop(5).sumOf { it.value }.takeIf { it > 0 }?.let {
-        listOf(Triple("Other", it, chartColors[5 % chartColors.size]))
+        listOf(Triple("Rest", it, chartColors[5 % chartColors.size]))
     } ?: emptyList())
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1354,7 +1328,7 @@ private fun History(
     var categoryFilter by remember { mutableStateOf<String?>(null) }
     val filtered = remember(state.allTransactions, typeFilter, categoryFilter) {
         state.allTransactions.filter { transaction ->
-            (typeFilter == null || transaction.type == typeFilter) &&
+            (typeFilter == null || typeMatches(typeFilter, transaction.type)) &&
                 (categoryFilter == null || transaction.category == categoryFilter)
         }
     }
@@ -1426,9 +1400,13 @@ private fun History(
                                 modifier = Modifier.weight(1f)
                             )
                             val dayOut = txns.filter { it.type == TYPE_EXPENSE }.sumOf { it.amountCentavos }
-                            if (dayOut > 0) {
+                            val dayIn = txns.filter { it.type == TYPE_INCOME }.sumOf { it.amountCentavos }
+                            if (dayOut > 0 || dayIn > 0) {
                                 Text(
-                                    money(dayOut),
+                                    listOf(
+                                        if (dayIn > 0) "↑ ${money(dayIn)}" else null,
+                                        if (dayOut > 0) "↓ ${money(dayOut)}" else null
+                                    ).filterNotNull().joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1475,6 +1453,15 @@ private fun History(
     }
 }
 
+private const val FILTER_TRANSFERS = "TRANSFERS"
+private const val FILTER_LOANS = "LOANS"
+
+private fun typeMatches(filter: String, type: String): Boolean = when (filter) {
+    FILTER_TRANSFERS -> type == TYPE_TRANSFER_OUT || type == TYPE_TRANSFER_IN
+    FILTER_LOANS -> type == TYPE_LOAN || type == TYPE_REPAY
+    else -> type == filter
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterMenu(
@@ -1495,6 +1482,8 @@ private fun FilterMenu(
                         when (selectedType) {
                             TYPE_INCOME -> "Income"
                             TYPE_EXPENSE -> "Expenses"
+                            FILTER_TRANSFERS -> "Transfers"
+                            FILTER_LOANS -> "Loans"
                             else -> "All"
                         }
                     )
@@ -1524,6 +1513,20 @@ private fun FilterMenu(
                         if (selectedType == TYPE_EXPENSE) Icon(Icons.Filled.Check, contentDescription = null)
                     },
                     onClick = { onTypeSelected(TYPE_EXPENSE); typeExpanded = false }
+                )
+                DropdownMenuItem(
+                    text = { Text("Transfers") },
+                    leadingIcon = {
+                        if (selectedType == FILTER_TRANSFERS) Icon(Icons.Filled.Check, contentDescription = null)
+                    },
+                    onClick = { onTypeSelected(FILTER_TRANSFERS); typeExpanded = false }
+                )
+                DropdownMenuItem(
+                    text = { Text("Loans") },
+                    leadingIcon = {
+                        if (selectedType == FILTER_LOANS) Icon(Icons.Filled.Check, contentDescription = null)
+                    },
+                    onClick = { onTypeSelected(FILTER_LOANS); typeExpanded = false }
                 )
             }
         }
@@ -1659,7 +1662,9 @@ private fun TransactionDialog(
     }
     var noteText by remember(existing) { mutableStateOf(existing?.note ?: "") }
     var selectedType by remember(existing) { mutableStateOf(existing?.type ?: TYPE_EXPENSE) }
-    var selectedCategory by remember(existing) { mutableStateOf(existing?.category ?: categories.first()) }
+    var selectedCategory by remember(existing) {
+        mutableStateOf(existing?.category?.takeIf { it in categories } ?: categories.first())
+    }
     var selectedEpochDay by remember(existing) { mutableLongStateOf(existing?.epochDay ?: LocalDate.now().toEpochDay()) }
     var showDatePicker by remember { mutableStateOf(false) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
@@ -1697,6 +1702,7 @@ private fun TransactionDialog(
                     onValueChange = { amountText = it },
                     label = { Text("Amount in pesos") },
                     modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = amountError,
                     supportingText = {
                         if (amountError) {
@@ -1770,8 +1776,8 @@ private fun TransactionDialog(
                             amountCentavos = parsedAmount!!,
                             type = selectedType,
                             category = if (selectedType == TYPE_EXPENSE) selectedCategory
-                                else if (existing?.type == TYPE_INCOME || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_LOAN || existing?.type == TYPE_REPAY) existing.category
-                                else "Salary",
+                                else if (selectedType == TYPE_INCOME) "Salary"
+                                else existing?.category ?: "Savings",
                             epochDay = selectedEpochDay,
                             note = noteText.trim(),
                             remoteId = existing?.remoteId ?: "",
@@ -1855,13 +1861,14 @@ private fun MoneyEditDialog(
         title = { Text("Edit money") },
         text = {
             Column {
-                Text("All three figures, pre-filled. Saving overwrites — nothing gets added twice.")
+                Text("All four figures, pre-filled. Saving overwrites — nothing gets added twice.")
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = balanceText,
                     onValueChange = { balanceText = it },
                     label = { Text("Available Balance") },
                     modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = balanceText.isNotBlank() && pBal == null,
                     singleLine = true
                 )
@@ -1871,6 +1878,7 @@ private fun MoneyEditDialog(
                     onValueChange = { savingsText = it },
                     label = { Text("Savings") },
                     modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = savingsText.isNotBlank() && pSav == null,
                     singleLine = true
                 )
@@ -1880,6 +1888,7 @@ private fun MoneyEditDialog(
                     onValueChange = { loanText = it },
                     label = { Text("Loanable") },
                     modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = loanText.isNotBlank() && pLoan == null,
                     singleLine = true
                 )
@@ -1889,6 +1898,7 @@ private fun MoneyEditDialog(
                     onValueChange = { loanedText = it },
                     label = { Text("Loaned (owed)") },
                     modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = loanedText.isNotBlank() && pLoaned == null,
                     singleLine = true
                 )
@@ -1941,7 +1951,12 @@ private fun TransferDialog(
         text = {
             Column {
                 Text(
-                    "Balance ${money(balance)} · Savings ${money(savings)} · Loanable ${money(loanable)} · Loaned ${money(loaned)}",
+                    "Balance ${money(balance)} · Savings ${money(savings)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Loanable ${money(loanable)} · Loaned ${money(loaned)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2000,6 +2015,7 @@ private fun TransferDialog(
                     onValueChange = { amountText = it },
                     label = { Text("Amount in pesos") },
                     modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = overLimit || badFormat,
                     supportingText = {
                         if (overLimit) {
@@ -2052,6 +2068,7 @@ private fun BudgetDialog(
                     onValueChange = { amountText = it },
                     label = { Text("Amount in pesos") },
                     modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = amountError,
                     supportingText = {
                         if (amountError) {
@@ -2091,7 +2108,7 @@ internal fun money(centavos: Long): String {
 }
 
 internal fun parseAmount(text: String): Long? {
-    val trimmed = text.trim()
+    val trimmed = text.trim().replace(Regex("[,\\s₱\\$]"), "")
     if (!Regex("^[0-9]{1,10}(\\.[0-9]{1,2})?$").matches(trimmed)) return null
     return try {
         val centavos = BigDecimal(trimmed).movePointRight(2).longValueExact()
@@ -2103,7 +2120,7 @@ internal fun parseAmount(text: String): Long? {
 
 /** Same as parseAmount but accepts 0 (for the money editor). Blank = invalid. */
 internal fun parseAmountOrZero(text: String): Long? {
-    val trimmed = text.trim()
+    val trimmed = text.trim().replace(Regex("[,\\s₱\\$]"), "")
     if (trimmed.isEmpty()) return null
     if (!Regex("^[0-9]{1,10}(\\.[0-9]{1,2})?$").matches(trimmed)) return null
     return try {

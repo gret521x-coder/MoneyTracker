@@ -343,7 +343,8 @@ private fun PollCard(
 ) {
     val counts = IntArray(poll.options.size) { 0 }
     poll.votes.values.forEach { if (it in counts.indices) counts[it]++ }
-    val total = counts.sum().coerceAtLeast(1)
+    val realTotal = counts.sum()
+    val total = realTotal.coerceAtLeast(1)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -390,7 +391,7 @@ private fun PollCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "$total vote${if (total == 1) "" else "s"}",
+                    "$realTotal vote${if (realTotal == 1) "" else "s"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)

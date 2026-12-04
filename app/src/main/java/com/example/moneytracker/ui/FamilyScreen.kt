@@ -80,6 +80,8 @@ import com.example.moneytracker.sync.Place
 import com.example.moneytracker.sync.SosAlert
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import org.osmdroid.util.GeoPoint
@@ -167,21 +169,21 @@ fun FamilyScreen(session: SessionViewModel) {
             .mapValues { (_, v) -> v.maxBy { it.at } ?: v.first() }
     }
 
-    // Today's persisted trail per member (from saved history).
+    // Today's persisted trail per member (from saved history), fetched in parallel.
     LaunchedEffect(memberUids) {
         val startOfDay = LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault())
             .toInstant().toEpochMilli()
-        val trails = mutableMapOf<String, List<HistoryPoint>>()
-        memberUids.forEach { uid ->
-            runCatching {
-                val pts = FamilySync.getHistory(uid)
-                    .filter { it.at >= startOfDay }
-                    .sortedBy { it.at }
-                    .takeLast(200)
-                if (pts.size >= 2) trails[uid] = pts
+        dayTrails = memberUids.map { uid ->
+            async {
+                runCatching {
+                    val pts = FamilySync.getHistory(uid)
+                        .filter { it.at >= startOfDay }
+                        .sortedBy { it.at }
+                        .takeLast(200)
+                    if (pts.size >= 2) uid to pts else null
+                }.getOrNull()
             }
-        }
-        dayTrails = trails
+        }.awaitAll().filterNotNull().toMap()
     }
 
     val photoBitmaps = remember(photos) {
@@ -584,7 +586,7 @@ fun FamilyScreen(session: SessionViewModel) {
             title = { Text("Wake ${target.second} up?") },
             text = {
                 Column {
-                    Text("Their phone will blast the siren until they tap I'M AWAKE. \uD83D\uDE08")
+                    Text("Their phone will blast the siren until they solve the math challenge. \uD83D\uDE08")
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1057,17 +1059,19 @@ private fun StatsPanel(
         drives = null
         val cutoff = System.currentTimeMillis() - 7 * 24 * 3600_000L
         rows = memberUids.map { uid ->
-            val trips = FamilySync.getTrips(uid).filter { it.endAt >= cutoff }
-            MemberStats(
-                uid = uid,
-                name = memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Member",
-                trips = trips.size,
-                km = trips.sumOf { it.distanceM.toDouble() }.toFloat() / 1000f,
-                driveMs = trips.sumOf { it.endAt - it.startAt },
-                topKmh = trips.maxOfOrNull { it.maxKmh } ?: 0,
-                longestM = trips.maxOfOrNull { it.distanceM } ?: 0f
-            )
-        }
+            async {
+                val trips = FamilySync.getTrips(uid).filter { it.endAt >= cutoff }
+                MemberStats(
+                    uid = uid,
+                    name = memberNames[uid]?.takeIf { it.isNotBlank() } ?: "Member",
+                    trips = trips.size,
+                    km = trips.sumOf { it.distanceM.toDouble() }.toFloat() / 1000f,
+                    driveMs = trips.sumOf { it.endAt - it.startAt },
+                    topKmh = trips.maxOfOrNull { it.maxKmh } ?: 0,
+                    longestM = trips.maxOfOrNull { it.distanceM } ?: 0f
+                )
+            }
+        }.awaitAll()
         drives = FamilySync.getDriveEvents(10)
     }
 
