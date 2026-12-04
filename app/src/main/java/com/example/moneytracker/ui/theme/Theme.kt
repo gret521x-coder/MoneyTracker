@@ -8,15 +8,16 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
 
-/** Five hand-picked color themes, each with light + dark palettes. */
+/** Six hand-picked color themes, each with light + dark palettes. */
 enum class AppTheme(val displayName: String, val dotColor: Color) {
     PLUM("Plum", Color(0xFF6750A4)),
     OCEAN("Ocean", Color(0xFF0061A4)),
     SUNSET("Sunset", Color(0xFFB02E00)),
     FOREST("Forest", Color(0xFF4C662B)),
-    ROSE("Rose", Color(0xFF984061))
+    ROSE("Rose", Color(0xFF984061)),
+    GOLD("Gold", Color(0xFFC9A227))
 }
 
 private const val PREFS = "moneytracker_theme"
@@ -93,6 +94,15 @@ private fun lightScheme(theme: AppTheme) = when (theme) {
         secondaryContainer = Color(0xFFFFD9E0),
         tertiary = Color(0xFF7D5260)
     )
+    AppTheme.GOLD -> lightColorScheme(
+        primary = Color(0xFF6F5B00),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFFFE08A),
+        onPrimaryContainer = Color(0xFF241A00),
+        secondary = Color(0xFF6B5D3F),
+        secondaryContainer = Color(0xFFF5E1A4),
+        tertiary = Color(0xFF4C662B)
+    )
 }
 
 private fun darkScheme(theme: AppTheme) = when (theme) {
@@ -141,6 +151,15 @@ private fun darkScheme(theme: AppTheme) = when (theme) {
         secondaryContainer = Color(0xFF5C3F47),
         tertiary = Color(0xFFEFB8C8)
     )
+    AppTheme.GOLD -> darkColorScheme(
+        primary = Color(0xFFEBC248),
+        onPrimary = Color(0xFF3A2F00),
+        primaryContainer = Color(0xFF544600),
+        onPrimaryContainer = Color(0xFFFFE08A),
+        secondary = Color(0xFFD8C6A1),
+        secondaryContainer = Color(0xFF4B422C),
+        tertiary = Color(0xFFB1D18A)
+    )
 }
 
 @Composable
@@ -152,9 +171,26 @@ fun MoneyTrackerTheme(
     val darkTheme = when (mode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
+        ThemeMode.AMOLED -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val colorScheme = if (darkTheme) darkScheme(theme) else lightScheme(theme)
+    val base = if (darkTheme) darkScheme(theme) else lightScheme(theme)
+    // AMOLED: true-black surfaces for any theme (battery-friendly + sleek).
+    // Cards keep a whisper of lift so layers still separate.
+    val colorScheme = if (mode == ThemeMode.AMOLED) {
+        base.copy(
+            background = Color.Black,
+            surface = Color.Black,
+            surfaceDim = Color.Black,
+            surfaceBright = Color(0xFF2A2A2A),
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF0E0E0E),
+            surfaceContainer = Color(0xFF121212),
+            surfaceContainerHigh = Color(0xFF1A1A1A),
+            surfaceContainerHighest = Color(0xFF222222),
+            surfaceVariant = Color(0xFF1A1A1A)
+        )
+    } else base
     MaterialTheme(
         colorScheme = colorScheme,
         content = content
