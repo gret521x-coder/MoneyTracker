@@ -87,6 +87,7 @@ FEATURES
 • Loans card: Loaned tracker + Take/Repay flows; 4-field money editor
 • 3D card flip: fronts show figures, backs hold the action buttons
 • Updater hardening: corrupt downloads rejected + retried; last-crash report in Account
+• Compact money card; flip reveals Loans; loan + payday cards removed
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
