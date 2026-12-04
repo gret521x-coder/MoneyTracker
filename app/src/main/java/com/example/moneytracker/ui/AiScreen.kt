@@ -1,6 +1,7 @@
 package com.example.moneytracker.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -94,12 +95,76 @@ private fun chatFormat(raw: String): AnnotatedString {
     }
 }
 
-private val suggestions = listOf(
-    "Am I on track this month?",
-    "How's my food spending?",
-    "Give me 3 saving tips",
-    "Where's my money leaking?"
+private data class Tip(val text: String, val keys: Set<String>)
+
+private val suggestionPool = listOf(
+    Tip("Am I on track this month?", setOf("track", "month", "budget", "overview", "status")),
+    Tip("Where's my money leaking?", setOf("leak", "waste", "where", "overview")),
+    Tip("Give me 3 saving tips", setOf("tips", "save", "advice")),
+    Tip("Summarize my spending", setOf("summary", "summarize", "overview", "month")),
+    Tip("How's my food spending?", setOf("food", "eat", "meal", "diet", "grocery")),
+    Tip("Food vs last month?", setOf("food", "month", "compare", "last")),
+    Tip("Cut my food budget how?", setOf("food", "cut", "save", "budget")),
+    Tip("How much on snacks?", setOf("snack", "food", "chips")),
+    Tip("Transport costing me?", setOf("transport", "commute", "grab", "jeep", "fare", "gas")),
+    Tip("Cheaper commute ideas?", setOf("commute", "transport", "save", "cheap")),
+    Tip("Bills breakdown?", setOf("bills", "bill", "utilities", "kuryente", "miralco", "water", "internet")),
+    Tip("Which bill grew most?", setOf("bill", "grew", "compare", "increase")),
+    Tip("Lower my electric bill?", setOf("electric", "kuryente", "bill", "save")),
+    Tip("Shopping damage report?", setOf("shopping", "shop", "shopee", "lazada", "buy")),
+    Tip("Am I impulse buying?", setOf("impulse", "shopping", "buy")),
+    Tip("Shopping vs last month?", setOf("shopping", "compare", "month", "last")),
+    Tip("How to save \u20B15,000?", setOf("save", "goal", "5000")),
+    Tip("Savings rate healthy?", setOf("savings", "rate", "healthy", "percent")),
+    Tip("Build emergency fund?", setOf("emergency", "fund", "savings", "goal")),
+    Tip("50/30/20 for us?", setOf("50/30/20", "rule", "budget", "split")),
+    Tip("Set a food budget?", setOf("budget", "food", "set", "limit")),
+    Tip("Budget check, all cats?", setOf("budget", "categor", "cap", "check")),
+    Tip("What can I still spend?", setOf("spend", "left", "remaining", "budget")),
+    Tip("Daily spending limit?", setOf("daily", "limit", "spend")),
+    Tip("Stretch salary to payday?", setOf("salary", "payday", "stretch", "payroll", "sweldo")),
+    Tip("Payday plan?", setOf("payday", "plan", "salary")),
+    Tip("Salary split advice?", setOf("salary", "split", "allocate")),
+    Tip("Tackle our loan?", setOf("loan", "debt", "repay", "utang")),
+    Tip("Pay loan faster?", setOf("loan", "repay", "faster", "debt")),
+    Tip("Loan vs savings first?", setOf("loan", "savings", "first", "priority")),
+    Tip("Family spending report?", setOf("family", "report", "spending")),
+    Tip("Who spends most?", setOf("who", "spends", "most", "member")),
+    Tip("Kids' costs this month?", setOf("kids", "kid", "baby", "child", "family")),
+    Tip("This month vs last?", setOf("compare", "month", "last", "versus", "trend")),
+    Tip("Biggest expense changes?", setOf("biggest", "change", "increase", "expense")),
+    Tip("Weekend vs weekday spend?", setOf("weekend", "weekday", "spend", "pattern")),
+    Tip("Top 3 money leaks?", setOf("leak", "top", "waste")),
+    Tip("One change, biggest impact?", setOf("change", "impact", "best", "one")),
+    Tip("Subscriptions to cut?", setOf("subscription", "netflix", "spotify", "cut", "recurring")),
+    Tip("Rainy-day ready?", setOf("rainy", "ready", "prepared", "emergency")),
+    Tip("Roast my spending \uD83D\uDE05", setOf("roast", "funny", "honest")),
+    Tip("Grade my budget (A-F)?", setOf("grade", "score", "rate", "budget")),
+    Tip("Celebrate a win?", setOf("win", "celebrate", "good", "progress")),
+    Tip("Next money move?", setOf("next", "move", "advice", "do"))
 )
+
+/**
+ * Picks follow-up chips: already-asked ones are skipped, the pool rotates
+ * each turn for variety, then entries score by keyword overlap with the
+ * recent conversation (stable sort keeps ties in pool order).
+ */
+private fun pickSuggestions(messages: List<ChatMessage>, count: Int, seed: Int): List<String> {
+    val asked = messages.filter { it.fromUser }.map { it.text.trim() }.toSet()
+    val fresh = suggestionPool.filter { it.text !in asked }
+    if (fresh.isEmpty()) return emptyList()
+    val rotated = if (fresh.size > 1) {
+        val k = (messages.size + seed) % fresh.size
+        fresh.drop(k) + fresh.take(k)
+    } else fresh
+    if (messages.isEmpty()) return rotated.take(count).map { it.text }
+    val hay = messages.takeLast(4).joinToString(" ") { it.text }.lowercase()
+    return rotated
+        .map { tip -> tip to tip.keys.count { hay.contains(it) } }
+        .sortedByDescending { it.second }
+        .take(count)
+        .map { it.first.text }
+}
 
 /**
  * AI Budget Buddy: offline smart insights on top (always work),
@@ -117,6 +182,7 @@ fun AiScreen(state: MoneyUiState) {
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var input by remember { mutableStateOf("") }
     var thinking by remember { mutableStateOf(false) }
+    var shuffleSeed by remember { mutableStateOf(0) }
     val listState = rememberLazyListState()
 
     fun send(question: String) {
@@ -247,18 +313,30 @@ fun AiScreen(state: MoneyUiState) {
                 }
             }
         }
-        if (messages.isEmpty() && !thinking) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(bottom = 8.dp)
-            ) {
-                items(suggestions) { s ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { send(s) },
-                        label = { Text(s) }
-                    )
+        if (!thinking) {
+            BoxWithConstraints(modifier = Modifier.padding(bottom = 8.dp)) {
+                val chipCount = if (maxWidth < 420.dp) 3 else 4
+                val picks = remember(messages.size, chipCount, shuffleSeed) {
+                    pickSuggestions(messages.toList(), chipCount, shuffleSeed)
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(picks) { s ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { send(s) },
+                            label = { Text(s) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = { shuffleSeed++ },
+                            label = { Text("\u21BB More") }
+                        )
+                    }
                 }
             }
         }
