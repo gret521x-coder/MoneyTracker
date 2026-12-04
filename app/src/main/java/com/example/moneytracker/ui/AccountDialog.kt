@@ -40,7 +40,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,6 +59,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.moneytracker.ai.clearApiKey
 import com.example.moneytracker.ai.getApiKey
@@ -135,6 +141,11 @@ fun AccountDialog(
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) FamilySync.setSharing(context, true)
     }
+
+    var healthTick by remember { mutableStateOf(0) }
+    val healthPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { healthTick++ }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -323,6 +334,79 @@ fun AccountDialog(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
+                Text("Tracking health", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                val fgLoc = remember(healthTick) { hasLocationPermission() }
+                val bgLoc = remember(healthTick) {
+                    Build.VERSION.SDK_INT < 29 || ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                }
+                val unmetered = remember(healthTick) {
+                    runCatching {
+                        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+                            .isIgnoringBatteryOptimizations(context.packageName)
+                    }.getOrDefault(false)
+                }
+                val notifOn = remember(healthTick) {
+                    runCatching {
+                        NotificationManagerCompat.from(context).areNotificationsEnabled()
+                    }.getOrDefault(true)
+                }
+                HealthRow(
+                    ok = fgLoc,
+                    label = "Location permission",
+                    action = if (!fgLoc) "Grant" else null,
+                    onAction = {
+                        healthPermLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                )
+                HealthRow(
+                    ok = bgLoc,
+                    label = if (Build.VERSION.SDK_INT < 29) "Background location (not needed here)"
+                    else "Background location (Allow all the time)",
+                    action = if (!bgLoc) "Settings" else null,
+                    onAction = { openAppDetails(context) }
+                )
+                HealthRow(
+                    ok = unmetered,
+                    label = "Battery: unrestricted",
+                    action = if (!unmetered) "Fix" else null,
+                    onAction = { openBatterySettings(context) }
+                )
+                HealthRow(
+                    ok = notifOn,
+                    label = "Notifications on",
+                    action = if (!notifOn) "Settings" else null,
+                    onAction = { openNotifSettings(context) }
+                )
+                HealthRow(
+                    ok = sharing,
+                    label = "Location sharing",
+                    action = if (sharing) "Turn off" else "Turn on",
+                    onAction = { FamilySync.setSharing(context, !sharing) }
+                )
+                if (Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) {
+                    HealthRow(
+                        ok = null,
+                        label = "Autostart allowed (verify!)",
+                        action = "Open",
+                        onAction = {
+                            if (!openAutostart(context)) {
+                                message = "Couldn't open it — try Settings → Apps → MoneyTracker → Autostart"
+                            }
+                        }
+                    )
+                }
+                TextButton(onClick = { healthTick++ }) {
+                    Text("🔄 Recheck")
+                }
+                Spacer(Modifier.height(16.dp))
                 Text("Backup", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -454,3 +538,71 @@ fun AccountDialog(
         )
     }
 }
+
+@Composable
+private fun HealthRow(ok: Boolean?, label: String, action: String?, onAction: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            when (ok) {
+                true -> "🟢"
+                false -> "🔴"
+                null -> "⚪"
+            },
+            modifier = Modifier.padding(end = 8.dp)
+        )
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        if (action != null) {
+            TextButton(onClick = onAction) { Text(action) }
+        }
+    }
+}
+
+private fun launchSettings(context: Context, intent: Intent): Boolean = runCatching {
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
+    true
+}.getOrDefault(false)
+
+private fun openAppDetails(context: Context) {
+    launchSettings(
+        context,
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null)
+        )
+    )
+}
+
+private fun openBatterySettings(context: Context) {
+    if (!launchSettings(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) {
+        openAppDetails(context)
+    }
+}
+
+private fun openNotifSettings(context: Context) {
+    val ok = if (Build.VERSION.SDK_INT >= 26) {
+        launchSettings(
+            context,
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        )
+    } else false
+    if (!ok) openAppDetails(context)
+}
+
+/** Xiaomi/HyperOS autostart page. False when the component doesn't exist. */
+private fun openAutostart(context: Context): Boolean = runCatching {
+    context.startActivity(
+        Intent().setComponent(
+            ComponentName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.autostart.AutoStartManagementActivity"
+            )
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+    true
+}.getOrDefault(false)

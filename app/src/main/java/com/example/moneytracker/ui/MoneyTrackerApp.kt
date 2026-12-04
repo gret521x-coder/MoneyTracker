@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +34,8 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
@@ -77,6 +81,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -207,6 +212,9 @@ fun MoneyTrackerApp(
     var downloadStartedFor by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     var lastDeleted by remember { mutableStateOf<TransactionEntity?>(null) }
+    var pendingDupTx by remember { mutableStateOf<TransactionEntity?>(null) }
+    var dupMatches by remember { mutableStateOf<List<TransactionEntity>>(emptyList()) }
+    var showDupDialog by remember { mutableStateOf(false) }
 
     fun deleteWithUndo(tx: TransactionEntity) {
         lastDeleted = tx
@@ -475,13 +483,66 @@ fun MoneyTrackerApp(
             existing = editingTransaction,
             onDismiss = { showTransactionDialog = false },
             onSave = {
-                viewModel.saveWithPots(it, editingTransaction)
-                showTransactionDialog = false
+                val editing = editingTransaction
+                val matches = if (editing == null &&
+                    (it.type == TYPE_INCOME || it.type == TYPE_EXPENSE)
+                ) {
+                    state.allTransactions.filter { t ->
+                        t.type == it.type && t.amountCentavos == it.amountCentavos &&
+                            t.category == it.category && t.note == it.note &&
+                            t.epochDay in it.epochDay - 1..it.epochDay
+                    }
+                } else emptyList()
+                if (matches.isNotEmpty()) {
+                    pendingDupTx = it
+                    dupMatches = matches
+                    showDupDialog = true
+                } else {
+                    viewModel.saveWithPots(it, editing)
+                    showTransactionDialog = false
+                }
             },
             onDelete = editingTransaction?.let { transaction ->
                 {
                     deleteWithUndo(transaction)
                     showTransactionDialog = false
+                }
+            }
+        )
+    }
+
+    val dupTx = pendingDupTx
+    if (showDupDialog && dupTx != null) {
+        AlertDialog(
+            onDismissRequest = { showDupDialog = false },
+            title = { Text("Possible double entry?") },
+            text = {
+                val first = dupMatches.firstOrNull()
+                Text(
+                    if (first != null) {
+                        "You already logged ${money(first.amountCentavos)} ${first.category}" +
+                            (first.note.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
+                            " on ${dateFormat.format(LocalDate.ofEpochDay(first.epochDay))}" +
+                            (if (dupMatches.size > 1) " (+${dupMatches.size - 1} more like it)" else "") +
+                            ". Save another one?"
+                    } else "A similar entry already exists. Save another one?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.saveWithPots(dupTx, null)
+                        pendingDupTx = null
+                        showDupDialog = false
+                        showTransactionDialog = false
+                    }
+                ) {
+                    Text("Save anyway")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDupDialog = false }) {
+                    Text("Keep one")
                 }
             }
         )
@@ -507,9 +568,12 @@ fun MoneyTrackerApp(
     if (showBudgetDialog) {
         BudgetDialog(
             currentBudget = state.budget,
+            currentCats = state.catBudgets,
+            spentByCat = state.categoryExpenses,
             onDismiss = { showBudgetDialog = false },
-            onSave = {
-                viewModel.setBudget(it)
+            onSave = { limit, cats ->
+                viewModel.setBudget(limit)
+                cats.forEach { (cat, lim) -> viewModel.setCatBudget(cat, lim) }
                 showBudgetDialog = false
             }
         )
@@ -545,14 +609,17 @@ fun MoneyTrackerApp(
             loaned = loaned,
             initialMode = transferMode,
             onDismiss = { showTransferDialog = false },
-            onSave = { mode, amount ->
+            onSave = { mode, amount, fromSavings ->
                 showTransferDialog = false
                 scope.launch {
                     if (mode == 2) {
                         FamilySync.adjustLoanable(-amount)
                         FamilySync.adjustLoaned(amount)
                     } else if (mode == 3) {
+                        // Revolving credit: repaying frees the loanable line back up.
+                        if (fromSavings) FamilySync.adjustSavings(-amount)
                         FamilySync.adjustLoaned(-amount)
+                        FamilySync.adjustLoanable(amount)
                     } else {
                         FamilySync.adjustSavings(if (mode == 0) amount else -amount)
                     }
@@ -560,7 +627,12 @@ fun MoneyTrackerApp(
                         TransactionEntity(
                             id = 0,
                             amountCentavos = amount,
-                            type = when (mode) { 0 -> TYPE_TRANSFER_OUT 1 -> TYPE_TRANSFER_IN 2 -> TYPE_LOAN else -> TYPE_REPAY },
+                            type = when (mode) {
+                                0 -> TYPE_TRANSFER_OUT
+                                1 -> TYPE_TRANSFER_IN
+                                2 -> TYPE_LOAN
+                                else -> if (fromSavings) TYPE_REPAY_SAV else TYPE_REPAY
+                            },
                             category = if (mode >= 2) "Loan" else "Savings",
                             epochDay = LocalDate.now().toEpochDay(),
                             note = if (mode == 0) "→ Savings" else if (mode == 3) "→ Loan" else "→ Balance",
@@ -1111,7 +1183,7 @@ private fun Dashboard(
                 Column(Modifier.padding(12.dp)) {
                     Text("Spending Breakdown", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    CategoryDonut(expenses = state.categoryExpenses)
+                    CategoryDonut(expenses = state.categoryExpenses, budgets = state.catBudgets)
                 }
             }
         }
@@ -1239,7 +1311,7 @@ private fun MonthSelector(
 }
 
 @Composable
-private fun CategoryDonut(expenses: Map<String, Long>) {
+private fun CategoryDonut(expenses: Map<String, Long>, budgets: Map<String, Long> = emptyMap()) {
     if (expenses.isEmpty()) {
         Text("No expenses this month yet.")
         return
@@ -1305,10 +1377,16 @@ private fun CategoryDonut(expenses: Map<String, Long>) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    val cap = budgets[name]
                     Text(
-                        money(amount),
+                        if (cap != null && cap > 0) "${money(amount)} / ${money(cap)}" else money(amount),
                         style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (cap != null && cap > 0 && amount >= cap) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
                     )
                 }
             }
@@ -1326,11 +1404,14 @@ private fun History(
 ) {
     var typeFilter by remember { mutableStateOf<String?>(null) }
     var categoryFilter by remember { mutableStateOf<String?>(null) }
-    val filtered = remember(state.allTransactions, typeFilter, categoryFilter) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(state.allTransactions, typeFilter, categoryFilter, query) {
         val tf = typeFilter
+        val q = query.trim().lowercase()
         state.allTransactions.filter { transaction ->
             (tf == null || typeMatches(tf, transaction.type)) &&
-                (categoryFilter == null || transaction.category == categoryFilter)
+                (categoryFilter == null || transaction.category == categoryFilter) &&
+                (q.isEmpty() || matchesQuery(transaction, q))
         }
     }
 
@@ -1361,6 +1442,22 @@ private fun History(
                 Text("＋ Add")
             }
         }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search note, category, amount…") },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                    }
+                }
+            },
+            singleLine = true
+        )
         Spacer(Modifier.height(8.dp))
         FilterMenu(
             selectedType = typeFilter,
@@ -1459,8 +1556,16 @@ private const val FILTER_LOANS = "LOANS"
 
 private fun typeMatches(filter: String, type: String): Boolean = when (filter) {
     FILTER_TRANSFERS -> type == TYPE_TRANSFER_OUT || type == TYPE_TRANSFER_IN
-    FILTER_LOANS -> type == TYPE_LOAN || type == TYPE_REPAY
+    FILTER_LOANS -> type == TYPE_LOAN || type == TYPE_REPAY || type == TYPE_REPAY_SAV
     else -> type == filter
+}
+
+private fun matchesQuery(t: TransactionEntity, q: String): Boolean {
+    if (t.note.lowercase().contains(q)) return true
+    if (t.category.lowercase().contains(q)) return true
+    if (t.owner.lowercase().contains(q)) return true
+    if (centavosToInput(t.amountCentavos).contains(q)) return true
+    return (t.amountCentavos / 100).toString().contains(q)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1621,6 +1726,7 @@ private fun TransactionRow(
                         TYPE_TRANSFER_IN -> "Savings → Balance"
                         TYPE_LOAN -> "Loan → Balance"
                         TYPE_REPAY -> "Balance → Loan"
+                        TYPE_REPAY_SAV -> "Savings → Loan"
                         else -> transaction.category +
                             (transaction.note.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
                     },
@@ -1638,7 +1744,7 @@ private fun TransactionRow(
                 )
             }
             Text(
-                (if (transaction.type == TYPE_TRANSFER_OUT || transaction.type == TYPE_REPAY) "−" else if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) "+" else "") + money(transaction.amountCentavos),
+                (if (transaction.type == TYPE_TRANSFER_OUT || transaction.type == TYPE_REPAY || transaction.type == TYPE_REPAY_SAV) "−" else if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) "+" else "") + money(transaction.amountCentavos),
                 fontWeight = FontWeight.Bold,
                 color = if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) {
                     Color(0xFF2F9E44)
@@ -1689,11 +1795,11 @@ private fun TransactionDialog(
                         onClick = { selectedType = TYPE_EXPENSE },
                         label = { Text("Expense") }
                     )
-                    if (existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_LOAN || existing?.type == TYPE_REPAY) {
+                    if (existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_TRANSFER_IN || existing?.type == TYPE_LOAN || existing?.type == TYPE_REPAY || existing?.type == TYPE_REPAY_SAV) {
                         FilterChip(
-                            selected = selectedType == TYPE_TRANSFER_OUT || selectedType == TYPE_TRANSFER_IN || selectedType == TYPE_LOAN || selectedType == TYPE_REPAY,
+                            selected = selectedType == TYPE_TRANSFER_OUT || selectedType == TYPE_TRANSFER_IN || selectedType == TYPE_LOAN || selectedType == TYPE_REPAY || selectedType == TYPE_REPAY_SAV,
                             onClick = { selectedType = existing?.type ?: TYPE_EXPENSE },
-                            label = { Text(if (existing?.type == TYPE_LOAN || existing?.type == TYPE_REPAY) "Loan" else "Transfer") }
+                            label = { Text(if (existing?.type == TYPE_LOAN || existing?.type == TYPE_REPAY || existing?.type == TYPE_REPAY_SAV) "Loan" else "Transfer") }
                         )
                     }
                 }
@@ -1938,12 +2044,14 @@ private fun TransferDialog(
     loaned: Long,
     initialMode: Int = 0,
     onDismiss: () -> Unit,
-    onSave: (mode: Int, amountCentavos: Long) -> Unit
+    onSave: (mode: Int, amountCentavos: Long, fromSavings: Boolean) -> Unit
 ) {
     var mode by remember(initialMode) { mutableIntStateOf(initialMode) } // 0 →Savings, 1 →Balance, 2 Take, 3 Repay
+    var repayFromSavings by remember { mutableStateOf(false) }
     var amountText by remember { mutableStateOf("") }
     val parsedAmount = parseAmount(amountText)
-    val limit = when (mode) { 0 -> balance 1 -> savings 2 -> loanable else -> minOf(balance, loaned) }
+    val repaySource = if (repayFromSavings) savings else balance
+    val limit = when (mode) { 0 -> balance 1 -> savings 2 -> loanable else -> minOf(repaySource, loaned) }
     val overLimit = parsedAmount != null && parsedAmount > limit
     val badFormat = amountText.isNotBlank() && parsedAmount == null
     AlertDialog(
@@ -1999,13 +2107,35 @@ private fun TransferDialog(
                         label = { Text("💳 Repay") }
                     )
                 }
+                if (mode == 3) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Pay from",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !repayFromSavings,
+                            onClick = { repayFromSavings = false },
+                            label = { Text("Balance") }
+                        )
+                        FilterChip(
+                            selected = repayFromSavings,
+                            onClick = { repayFromSavings = true },
+                            label = { Text("Savings") }
+                        )
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     when (mode) {
                         0 -> "Balance ${money(balance)} → Savings"
                         1 -> "Savings ${money(savings)} → Balance"
                         2 -> "Loanable ${money(loanable)} → Balance"
-                        else -> "Balance ${money(balance)} → Loan (owe ${money(loaned)})"
+                        else -> if (repayFromSavings) "Savings ${money(savings)} → Loan (owe ${money(loaned)})"
+                        else "Balance ${money(balance)} → Loan (owe ${money(loaned)})"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2032,7 +2162,7 @@ private fun TransferDialog(
         confirmButton = {
             Button(
                 enabled = parsedAmount != null && !overLimit,
-                onClick = { onSave(mode, parsedAmount!!) }
+                onClick = { onSave(mode, parsedAmount!!, repayFromSavings && mode == 3) }
             ) {
                 Text("Transfer")
             }
@@ -2048,26 +2178,41 @@ private fun TransferDialog(
 @Composable
 private fun BudgetDialog(
     currentBudget: Long?,
+    currentCats: Map<String, Long>,
+    spentByCat: Map<String, Long>,
     onDismiss: () -> Unit,
-    onSave: (Long?) -> Unit
+    onSave: (Long?, Map<String, Long?>) -> Unit
 ) {
     var amountText by remember(currentBudget) {
         mutableStateOf(currentBudget?.let { centavosToInput(it) } ?: "")
     }
     val parsedAmount = parseAmount(amountText)
     val amountError = amountText.isNotBlank() && parsedAmount == null
+    val catTexts = remember {
+        mutableStateMapOf<String, String>().apply {
+            categories.forEach { put(it, currentCats[it]?.let { lim -> centavosToInput(lim) } ?: "") }
+        }
+    }
+    val parsedCats = categories.associateWith { cat ->
+        val t = catTexts[cat].orEmpty()
+        if (t.isBlank()) null else parseAmount(t)
+    }
+    val catErrors = categories.filter { cat ->
+        catTexts[cat].orEmpty().isNotBlank() && parsedCats[cat] == null
+    }
+    val allOk = (amountText.isBlank() || parsedAmount != null) && catErrors.isEmpty()
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Monthly budget") },
+        title = { Text("Budgets") },
         text = {
-            Column {
-                Text("Set a limit for the selected month. Clear the field to remove it.")
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Monthly cap. Clear a field to remove that limit.")
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("Amount in pesos") },
+                    label = { Text("Monthly limit in pesos") },
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = amountError,
@@ -2078,16 +2223,62 @@ private fun BudgetDialog(
                     },
                     singleLine = true
                 )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Per-category limits",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                categories.forEach { cat ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    ) {
+                        Text(categoryEmoji(cat), style = MaterialTheme.typography.titleMedium)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(cat, fontWeight = FontWeight.SemiBold)
+                            spentByCat[cat]?.let { spent ->
+                                Text(
+                                    "spent ${money(spent)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = catTexts[cat].orEmpty(),
+                            onValueChange = { catTexts[cat] = it },
+                            modifier = Modifier.width(110.dp),
+                            placeholder = { Text("—") },
+                            singleLine = true,
+                            isError = catErrors.contains(cat),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        )
+                    }
+                }
+                if (catErrors.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Fix the highlighted limits (positive amounts only).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                enabled = amountText.isBlank() || parsedAmount != null,
+                enabled = allOk,
                 onClick = {
-                    onSave(if (amountText.isBlank()) null else parsedAmount)
+                    onSave(
+                        if (amountText.isBlank()) null else parsedAmount,
+                        categories.associateWith { parsedCats[it] }
+                    )
                 }
             ) {
-                Text("Set limit")
+                Text("Save")
             }
         },
         dismissButton = {

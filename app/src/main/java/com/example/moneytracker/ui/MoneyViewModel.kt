@@ -36,6 +36,7 @@ const val TYPE_TRANSFER_OUT = "TRANSFER_OUT"
 const val TYPE_TRANSFER_IN = "TRANSFER_IN"
 const val TYPE_LOAN = "LOAN"
 const val TYPE_REPAY = "REPAY"
+const val TYPE_REPAY_SAV = "REPAY_SAV"
 
 class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = FamilyRepository(application)
@@ -56,9 +57,16 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<MoneyUiState> = combine(
         repository.transactions,
         repository.budgets,
+        repository.catBudgets,
         selectedMonth,
         FamilySync.opening
-    ) { transactions, budgets, month, opening ->
+    ) { args ->
+        @Suppress("UNCHECKED_CAST")
+        val transactions = args[0] as List<TransactionEntity>
+        val budgets = args[1] as List<com.example.moneytracker.data.BudgetEntity>
+        val catRows = args[2] as List<com.example.moneytracker.data.CategoryBudgetEntity>
+        val month = args[3] as YearMonth
+        val opening = args[4] as Long
         val monthlyTransactions = transactions
             .filter { transaction ->
                 val date = LocalDate.ofEpochDay(transaction.epochDay)
@@ -111,7 +119,9 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
             balance = opening + allIncome - allExpenses - allTransferOut + allTransferIn + allLoanIn - allRepayOut,
             opening = opening,
             categoryExpenses = categoryExpenses,
-            budget = budgets.firstOrNull { it.month == month.toString() }?.limitCentavos
+            budget = budgets.firstOrNull { it.month == month.toString() }?.limitCentavos,
+            catBudgets = catRows.filter { it.month == month.toString() }
+                .associate { it.category to it.limitCentavos }
         )
     }.stateIn(
         scope = viewModelScope,
@@ -133,7 +143,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun isPotType(type: String): Boolean =
         type == TYPE_TRANSFER_OUT || type == TYPE_TRANSFER_IN ||
-            type == TYPE_LOAN || type == TYPE_REPAY
+            type == TYPE_LOAN || type == TYPE_REPAY || type == TYPE_REPAY_SAV
 
     /** Applies (+1) or reverses (-1) a transfer/loan row's pot effect. */
     private suspend fun applyPotDelta(type: String, amountCentavos: Long, sign: Int) {
@@ -145,7 +155,16 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
                 FamilySync.adjustLoanable(-a)
                 FamilySync.adjustLoaned(a)
             }
-            TYPE_REPAY -> FamilySync.adjustLoaned(-a)
+            // Revolving credit: repaying frees the loanable line back up.
+            TYPE_REPAY -> {
+                FamilySync.adjustLoaned(-a)
+                FamilySync.adjustLoanable(a)
+            }
+            TYPE_REPAY_SAV -> {
+                FamilySync.adjustSavings(-a)
+                FamilySync.adjustLoaned(-a)
+                FamilySync.adjustLoanable(a)
+            }
         }
     }
 
@@ -207,6 +226,13 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         val month = selectedMonth.value.toString()
         viewModelScope.launch {
             repository.setBudget(month, limitCentavos)
+        }
+    }
+
+    fun setCatBudget(category: String, limitCentavos: Long?) {
+        val month = selectedMonth.value.toString()
+        viewModelScope.launch {
+            repository.setCatBudget(month, category, limitCentavos)
         }
     }
 

@@ -26,6 +26,7 @@ class FamilyRepository(private val app: Application) {
 
     val transactions: Flow<List<TransactionEntity>> = dao.observeTransactions()
     val budgets: Flow<List<BudgetEntity>> = dao.observeBudgets()
+    val catBudgets: Flow<List<CategoryBudgetEntity>> = dao.observeCatBudgets()
 
     suspend fun save(transaction: TransactionEntity) = writeMutex.withLock {
         saveLocked(transaction)
@@ -70,6 +71,23 @@ class FamilyRepository(private val app: Application) {
         FamilySync.pushBudget(month)
     }
 
+    suspend fun setCatBudget(month: String, category: String, limitCentavos: Long?) {
+        if (limitCentavos == null) {
+            dao.deleteCatBudget(month, category)
+        } else {
+            dao.saveCatBudget(
+                CategoryBudgetEntity(
+                    month = month,
+                    category = category,
+                    limitCentavos = limitCentavos,
+                    updatedAt = System.currentTimeMillis(),
+                    owner = FamilySync.ownerName()
+                )
+            )
+        }
+        FamilySync.pushBudget(month)
+    }
+
     // ---------- backup export / import ----------
 
     suspend fun exportAll(): String = withContext(Dispatchers.IO) {
@@ -94,11 +112,22 @@ class FamilyRepository(private val app: Application) {
                     .put("owner", b.owner)
             )
         }
+        val catArr = JSONArray()
+        for (b in dao.getAllCatBudgetsOnce()) {
+            catArr.put(
+                JSONObject()
+                    .put("month", b.month)
+                    .put("category", b.category)
+                    .put("limitCentavos", b.limitCentavos)
+                    .put("owner", b.owner)
+            )
+        }
         val root = JSONObject()
             .put("app", "MoneyTracker")
             .put("version", 2)
             .put("transactions", txArr)
             .put("budgets", budgetArr)
+            .put("catBudgets", catArr)
             .put(
                 "pots", JSONObject()
                     .put("savings", FamilySync.savings.value)
@@ -171,9 +200,28 @@ class FamilyRepository(private val app: Application) {
                 )
             }
         }
+        val catArr = root.optJSONArray("catBudgets") ?: JSONArray()
+        val catMonths = mutableSetOf<String>()
+        for (i in 0 until catArr.length()) {
+            val o = catArr.getJSONObject(i)
+            val cm = o.optString("month", "")
+            val cc = o.optString("category", "")
+            if (cm.isBlank() || cc.isBlank()) continue
+            dao.saveCatBudget(
+                CategoryBudgetEntity(
+                    month = cm,
+                    category = cc,
+                    limitCentavos = o.optLong("limitCentavos"),
+                    updatedAt = now,
+                    owner = o.optString("owner", owner)
+                )
+            )
+            catMonths += cm
+        }
         // Best-effort upload of just the imported rows.
         for (t in dao.getAllOnce().filter { it.id in newIds }) FamilySync.pushTransaction(t)
         for (b in dao.getAllBudgetsOnce()) FamilySync.pushBudget(b.month)
+        for (m in catMonths) FamilySync.pushBudget(m)
         // Pots + payday ride along in v2 backups (missing keys = untouched).
         root.optJSONObject("pots")?.let { p ->
             if (p.has("savings")) FamilySync.setSavings(p.optLong("savings"))

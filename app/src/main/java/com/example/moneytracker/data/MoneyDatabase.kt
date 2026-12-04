@@ -17,9 +17,22 @@ val MIGRATION_1_2: Migration = object : Migration(1, 2) {
     }
 }
 
+val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS category_budgets (" +
+                "month TEXT NOT NULL, category TEXT NOT NULL, " +
+                "limitCentavos INTEGER NOT NULL, " +
+                "updatedAt INTEGER NOT NULL DEFAULT 0, " +
+                "owner TEXT NOT NULL DEFAULT '', " +
+                "PRIMARY KEY(month, category))"
+        )
+    }
+}
+
 @Database(
-    entities = [TransactionEntity::class, BudgetEntity::class],
-    version = 2,
+    entities = [TransactionEntity::class, BudgetEntity::class, CategoryBudgetEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class MoneyDatabase : RoomDatabase() {
@@ -35,7 +48,7 @@ abstract class MoneyDatabase : RoomDatabase() {
                     context.applicationContext,
                     MoneyDatabase::class.java,
                     "money_tracker.db"
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
         }
     }
