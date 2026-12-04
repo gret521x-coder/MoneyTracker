@@ -833,6 +833,13 @@ private fun MemberRow(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (!currentPlace.isNullOrBlank()) {
+                        Text(
+                            " · At $currentPlace",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (canRename) {
                         IconButton(
                             onClick = onRename,
@@ -875,8 +882,7 @@ private fun MemberRow(
                     Text(
                         listOfNotNull(
                             distanceText(myLatLng, location),
-                            batteryText(location.battery),
-                            currentPlace?.takeIf { it.isNotBlank() }?.let { "Currently at $it" }
+                            batteryText(location.battery)
                         ).joinToString(" · ").ifEmpty { " " },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
