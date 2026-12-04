@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -46,14 +47,19 @@ import java.time.temporal.ChronoUnit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
+fun BillsPanel(
+    onPay: suspend (Bill) -> Boolean,
+    onTopUp: suspend (Bill, Long, Long) -> Boolean
+) {
     val context = LocalContext.current
     val bills by FamilySync.bills.collectAsState()
     val scope = rememberCoroutineScope()
     var payingId by remember { mutableStateOf<String?>(null) }
     var showForm by remember { mutableStateOf(false) }
+    var topUpBill by remember { mutableStateOf<Bill?>(null) }
     var name by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
+    var isPrepaid by remember { mutableStateOf(false) }
     var dueDayText by remember { mutableStateOf("") }
     // Inline 1-31 guard: typos like 99 flag instantly, never silently coerce.
     val dueDayNum = dueDayText.toIntOrNull()
@@ -74,7 +80,7 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
     ) {
         item {
             Text(
-                "Monthly bills, shared with the family. Paying adds the expense automatically — or toggle Auto and it logs itself on the due day.",
+                "Monthly bills & Kload top-ups, shared with the family. Paying adds the expense automatically — or toggle Auto and it logs itself on the due day.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -90,20 +96,26 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "🧾 ${bill.name.ifBlank { "Bill" }}",
+                            (if (bill.prepaid) "⚡ " else "🧾 ") + bill.name.ifBlank { "Bill" },
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            money(bill.amountCentavos) + " · " + dueLabel(bill, paid),
+                            if (bill.prepaid) {
+                                money(bill.amountCentavos) + " usual · top up anytime"
+                            } else {
+                                money(bill.amountCentavos) + " · " + dueLabel(bill, paid)
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (!paid && isDueSoon(bill)) {
+                            color = if (!bill.prepaid && !paid && isDueSoon(bill)) {
                                 MaterialTheme.colorScheme.error
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         )
                     }
-                    if (paid) {
+                    if (bill.prepaid) {
+                        Button(onClick = { topUpBill = bill }) { Text("⚡ Top up") }
+                    } else if (paid) {
                         Text(
                             "✓ Paid",
                             fontWeight = FontWeight.SemiBold,
@@ -124,13 +136,15 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
                             }
                         ) { Text(if (payingId == bill.id) "Paying…" else "Pay") }
                     }
-                    FilterChip(
-                        selected = bill.autoPay,
-                        onClick = {
-                            scope.launch { FamilySync.setBillAutoPay(bill.id, !bill.autoPay) }
-                        },
-                        label = { Text("Auto") }
-                    )
+                    if (!bill.prepaid) {
+                        FilterChip(
+                            selected = bill.autoPay,
+                            onClick = {
+                                scope.launch { FamilySync.setBillAutoPay(bill.id, !bill.autoPay) }
+                            },
+                            label = { Text("Auto") }
+                        )
+                    }
                     IconButton(
                         onClick = {
                             scope.launch { FamilySync.deleteBill(bill.id) }
@@ -145,10 +159,23 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = !isPrepaid,
+                                onClick = { isPrepaid = false },
+                                label = { Text("🧾 Monthly bill") }
+                            )
+                            FilterChip(
+                                selected = isPrepaid,
+                                onClick = { isPrepaid = true },
+                                label = { Text("⚡ Kload prepaid") }
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
                             value = name,
                             onValueChange = { name = it },
-                            label = { Text("Bill name (Meralco, PLDT…)") },
+                            label = { Text(if (isPrepaid) "Name (Meralco Kload…)" else "Bill name (Meralco, PLDT…)") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
@@ -156,24 +183,26 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
                         OutlinedTextField(
                             value = amountText,
                             onValueChange = { amountText = it },
-                            label = { Text("Amount in pesos") },
+                            label = { Text(if (isPrepaid) "Usual top-up in pesos" else "Amount in pesos") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                         )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = dueDayText,
-                            onValueChange = { dueDayText = it.filter { c -> c.isDigit() }.take(2) },
-                            label = { Text("Due day of month (1-31)") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            isError = dueDayError,
-                            supportingText = {
-                                if (dueDayError) Text("Due day must be 1-31")
-                            }
-                        )
+                        if (!isPrepaid) {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = dueDayText,
+                                onValueChange = { dueDayText = it.filter { c -> c.isDigit() }.take(2) },
+                                label = { Text("Due day of month (1-31)") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                isError = dueDayError,
+                                supportingText = {
+                                    if (dueDayError) Text("Due day must be 1-31")
+                                }
+                            )
+                        }
                         if (message != null) {
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -185,7 +214,7 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
-                                enabled = !saving && !dueDayError,
+                                enabled = !saving && (isPrepaid || !dueDayError),
                                 onClick = {
                                     scope.launch {
                                         saving = true
@@ -194,14 +223,20 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
                                             if (name.isBlank()) throw IllegalStateException("Name the bill first")
                                             val amt = parseAmount(amountText)
                                                 ?: throw IllegalStateException("Enter a valid amount")
-                                            val day = dueDayText.toIntOrNull()
-                                                ?: throw IllegalStateException("Enter a due day 1-31")
-                                            if (day !in 1..31) throw IllegalStateException("Due day must be 1-31")
-                                            val ok = FamilySync.addBill(name.trim(), amt, day)
+                                            val day = if (isPrepaid) {
+                                                1
+                                            } else {
+                                                val d = dueDayText.toIntOrNull()
+                                                    ?: throw IllegalStateException("Enter a due day 1-31")
+                                                if (d !in 1..31) throw IllegalStateException("Due day must be 1-31")
+                                                d
+                                            }
+                                            val ok = FamilySync.addBill(name.trim(), amt, day, isPrepaid)
                                             if (!ok) throw IllegalStateException("Save failed — check connection & rules")
                                             name = ""
                                             amountText = ""
                                             dueDayText = ""
+                                            isPrepaid = false
                                             showForm = false
                                         }.onFailure { message = it.message }
                                         saving = false
@@ -225,6 +260,76 @@ fun BillsPanel(onPay: suspend (Bill) -> Boolean) {
             }
         }
     }
+
+    if (topUpBill != null) {
+        TopUpDialog(
+            bill = topUpBill!!,
+            onDismiss = { topUpBill = null },
+            onConfirm = { load, fee ->
+                scope.launch {
+                    val bill = topUpBill!!
+                    topUpBill = null
+                    runCatching { onTopUp(bill, load, fee) }
+                    Toast.makeText(context, "Top-up logged ⚡", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+}
+
+/** Kload top-up: load amount + fee, logged as one Bills expense. */
+@Composable
+private fun TopUpDialog(
+    bill: Bill,
+    onDismiss: () -> Unit,
+    onConfirm: (loadCentavos: Long, feeCentavos: Long) -> Unit
+) {
+    var loadText by remember(bill.id) { mutableStateOf(centavosToInput(bill.amountCentavos)) }
+    var feeText by remember(bill.id) { mutableStateOf("") }
+    val load = parseAmount(loadText)
+    val fee = parseAmountOrZero(feeText)
+    val total = if (load != null && fee != null) load + fee else null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("⚡ Top up ${bill.name.ifBlank { "Kload" }}") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = loadText,
+                    onValueChange = { loadText = it },
+                    label = { Text("Load amount in pesos") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = loadText.isNotBlank() && load == null
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = feeText,
+                    onValueChange = { feeText = it },
+                    label = { Text("Fee (optional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = feeText.isNotBlank() && fee == null
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (total != null) "Total logged: ${money(total)}" else "Enter a valid amount",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(enabled = total != null, onClick = { onConfirm(load!!, fee!!) }) {
+                Text("Log top-up")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 private fun dueLabel(bill: Bill, paid: Boolean): String {

@@ -487,6 +487,9 @@ fun MoneyTrackerApp(
                         onDelete = { deleteWithUndo(it) },
                         onPayBill = { bill ->
                             viewModel.payBill(bill.id, bill.name, bill.amountCentavos)
+                        },
+                        onTopUpBill = { bill, load, fee ->
+                            viewModel.topUpBill(bill.id, bill.name, load, fee)
                         }
                     )
                 } else {
@@ -809,6 +812,7 @@ private fun MoneySection(
     onEdit: (TransactionEntity) -> Unit,
     onDelete: (TransactionEntity) -> Unit,
     onPayBill: suspend (Bill) -> Boolean,
+    onTopUpBill: suspend (Bill, Long, Long) -> Boolean,
     onAdd: () -> Unit,
     savings: Long,
     onEditSavings: () -> Unit,
@@ -864,7 +868,7 @@ private fun MoneySection(
                     onAdd = onAdd
                 )
             } else {
-                BillsPanel(onPay = onPayBill)
+                BillsPanel(onPay = onPayBill, onTopUp = onTopUpBill)
             }
         }
     }
@@ -2422,6 +2426,6 @@ internal fun parseAmountOrZero(text: String): Long? {
     }
 }
 
-private fun centavosToInput(centavos: Long): String {
+internal fun centavosToInput(centavos: Long): String {
     return String.format(Locale.US, "%.2f", centavos / 100.0)
 }

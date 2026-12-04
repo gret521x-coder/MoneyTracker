@@ -222,6 +222,30 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         return fresh
     }
 
+    /**
+     * Kload-style prepaid top-up: every tap logs a FRESH row (load + fee as
+     * one Bills expense) with a unique id — top-ups have no monthly cycle,
+     * so no dedup and no Paid badge.
+     */
+    suspend fun topUpBill(billId: String, name: String, loadCentavos: Long, feeCentavos: Long): Boolean {
+        val amt = { c: Long -> "₱%.2f".format(c / 100.0) }
+        val note = "Top-up: $name ${amt(loadCentavos)}" +
+            if (feeCentavos > 0) " + ${amt(feeCentavos)} fee" else ""
+        repository.saveIfAbsent(
+            TransactionEntity(
+                id = 0,
+                amountCentavos = loadCentavos + feeCentavos,
+                type = TYPE_EXPENSE,
+                category = "Bills",
+                epochDay = LocalDate.now().toEpochDay(),
+                note = note,
+                remoteId = "kload_${billId}_${System.currentTimeMillis()}",
+                owner = ""
+            )
+        )
+        return true
+    }
+
     fun setBudget(limitCentavos: Long?) {
         val month = selectedMonth.value.toString()
         viewModelScope.launch {
