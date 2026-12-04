@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ import com.example.moneytracker.ai.getModel
 import com.example.moneytracker.ai.modelLabel
 import com.example.moneytracker.ai.saveApiKey
 import com.example.moneytracker.ai.saveModel
+import com.example.moneytracker.CrashLog
 import com.example.moneytracker.sync.FamilySync
 import java.io.ByteArrayOutputStream
 
@@ -83,6 +85,8 @@ fun AccountDialog(
     var showKeyDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var resetBusy by remember { mutableStateOf(false) }
+    var crashLog by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { crashLog = CrashLog.read(context) }
     val myPhotoBmp = remember(photos) {
         runCatching {
             val uid = user?.uid ?: return@runCatching null
@@ -346,6 +350,27 @@ fun AccountDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Reset money data", color = MaterialTheme.colorScheme.error)
+                }
+                if (crashLog != null) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Last crash",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SelectionContainer {
+                        Text(
+                            crashLog!!.take(1500),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            CrashLog.clear(context)
+                            crashLog = null
+                        }
+                    ) { Text("Clear") }
                 }
                 if (message != null) {
                     Spacer(Modifier.height(12.dp))

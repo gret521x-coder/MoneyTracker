@@ -1,0 +1,38 @@
+package com.example.moneytracker
+
+import android.content.Context
+import java.io.File
+import java.util.Date
+
+/**
+ * Last-crash recorder. Android kills the process silently on uncaught
+ * exceptions, so this saves the stack trace to a file (shown in Account)
+ * before chaining to the previous handler. Small, best-effort, no PII.
+ */
+object CrashLog {
+    private const val NAME = "last_crash.txt"
+    private const val MAX_CHARS = 4000
+
+    fun install(context: Context) {
+        val appCtx = context.applicationContext
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                File(appCtx.filesDir, NAME).writeText(
+                    "${Date()}\n${error::class.java.name}: ${error.message}\n" +
+                        error.stackTraceToString().take(MAX_CHARS)
+                )
+            }
+            prev?.uncaughtException(thread, error)
+        }
+    }
+
+    fun read(context: Context): String? {
+        val f = File(context.filesDir, NAME)
+        return if (f.exists()) runCatching { f.readText() }.getOrNull() else null
+    }
+
+    fun clear(context: Context) {
+        runCatching { File(context.filesDir, NAME).delete() }
+    }
+}
