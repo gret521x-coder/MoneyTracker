@@ -855,6 +855,19 @@ object FamilySync {
         return setSavings(_savings.value + deltaCentavos)
     }
 
+    /**
+     * Moves the loanable figure by delta (one-way take-loan transfers).
+     * Clamped at zero. Same fresh-install guard as the savings pot.
+     */
+    suspend fun adjustLoanable(deltaCentavos: Long): Boolean {
+        if (ready()) {
+            runCatching {
+                withTimeout(8000L) { loanableLoaded.first { it } }
+            }
+        }
+        return setLoanable(_loanable.value + deltaCentavos)
+    }
+
     suspend fun markBillPaid(id: String): Boolean {
         if (!ready()) return false
         return runCatching {
