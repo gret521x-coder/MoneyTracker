@@ -158,7 +158,6 @@ object AlarmPlayer {
             val afd = appCtx.resources.openRawResourceFd(res)
                 ?: throw IllegalStateException("no sound")
             mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-            afd.close()
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
@@ -168,6 +167,7 @@ object AlarmPlayer {
             mp.setWakeMode(appCtx, PowerManager.PARTIAL_WAKE_LOCK)
             mp.isLooping = true
             mp.prepare()
+            runCatching { afd.close() }
             val startVol = if (eater) 1f else 0.8f
             mp.setVolume(startVol, startVol)
             mp.start()
@@ -179,7 +179,6 @@ object AlarmPlayer {
                     val afd2 = appCtx.resources.openRawResourceFd(res)
                         ?: throw IllegalStateException("no sound 2")
                     mp2.setDataSource(afd2.fileDescriptor, afd2.startOffset, afd2.length)
-                    afd2.close()
                     mp2.setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -189,6 +188,7 @@ object AlarmPlayer {
                     mp2.setWakeMode(appCtx, PowerManager.PARTIAL_WAKE_LOCK)
                     mp2.isLooping = true
                     mp2.prepare()
+                    runCatching { afd2.close() }
                     mp2.setVolume(startVol, startVol)
                     mp2.start()
                     player2 = mp2
@@ -348,4 +348,32 @@ object AlarmPlayer {
     }
 
     fun isPlaying(): Boolean = player != null
+
+    /** One-line audio readout for the in-app siren test. */
+    fun debugAudioState(ctx: Context): String {
+        return runCatching {
+            val appCtx = ctx.applicationContext
+            val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val ringer = when (audio.ringerMode) {
+                AudioManager.RINGER_MODE_SILENT -> "silent"
+                AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                else -> "normal"
+            }
+            val dnd = runCatching {
+                val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                when (nm.currentInterruptionFilter) {
+                    NotificationManager.INTERRUPTION_FILTER_ALL -> "off"
+                    NotificationManager.INTERRUPTION_FILTER_ALARMS -> "alarms-only"
+                    NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "priority"
+                    NotificationManager.INTERRUPTION_FILTER_NONE -> "total"
+                    else -> "?"
+                }
+            }.getOrDefault("?")
+            val aMax = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            val aVol = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+            val mMax = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val mVol = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            "Ringer:$ringer · DND:$dnd · Alarm:$aVol/$aMax · Music:$mVol/$mMax · playing:${isPlaying()}"
+        }.getOrDefault("audio unavailable")
+    }
 }
