@@ -236,6 +236,14 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Batch dialog save: diffs locally, uploads the month once. */
+    fun setBudgets(limitCentavos: Long?, cats: Map<String, Long?>) {
+        val month = selectedMonth.value.toString()
+        viewModelScope.launch {
+            repository.setBudgets(month, limitCentavos, cats)
+        }
+    }
+
     fun shiftMonth(deltaMonths: Long) {
         selectedMonth.value = selectedMonth.value.plusMonths(deltaMonths)
     }

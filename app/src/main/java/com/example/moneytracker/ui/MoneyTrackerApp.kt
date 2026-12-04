@@ -572,8 +572,7 @@ fun MoneyTrackerApp(
             spentByCat = state.categoryExpenses,
             onDismiss = { showBudgetDialog = false },
             onSave = { limit, cats ->
-                viewModel.setBudget(limit)
-                cats.forEach { (cat, lim) -> viewModel.setCatBudget(cat, lim) }
+                viewModel.setBudgets(limit, cats)
                 showBudgetDialog = false
             }
         )

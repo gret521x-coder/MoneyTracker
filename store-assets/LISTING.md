@@ -92,6 +92,7 @@ FEATURES
 • Expense categories: Salary out; Health, Kids, Load, Entertainment in (9 total)
 • v2.41 bug-fix batch: lifetime balance, atomic pots/transfers, bill double-pay guard, delete-undo, numeric keyboards
 • v2.42 mega-batch: per-category budgets, tracking health, history search, duplicate guard, repay-from-savings + revolving refill
+• v2.43 sync-fix batch: budget merge guard, offline caps upload, deleted caps stay deleted, 10x fewer writes
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private
