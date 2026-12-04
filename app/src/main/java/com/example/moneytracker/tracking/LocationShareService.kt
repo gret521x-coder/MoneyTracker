@@ -240,7 +240,7 @@ class LocationShareService : Service() {
             scope.launch {
                 FamilySync.incomingAlarm.collect { alarm ->
                     if (alarm != null) {
-                        AlarmPlayer.start(this@LocationShareService, alarm.id, alarm.fromName, alarm.sound)
+                        AlarmPlayer.start(this@LocationShareService, alarm.id, alarm.fromName, alarm.sound, alarm.force)
                     } else {
                         // Alarm doc gone (sender stopped it / timeout) — kill any sound.
                         AlarmPlayer.stop(this@LocationShareService, silent = true)

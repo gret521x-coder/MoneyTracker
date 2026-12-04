@@ -8,6 +8,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.CountDownTimer
 import android.os.VibrationEffect
@@ -30,15 +31,19 @@ import kotlinx.coroutines.launch
  * sleeper taps I'M AWAKE (or a 3-minute timeout), then restores volume.
  *
  * Eater of Dreams mode (dedicated waker tablet): dual-stream blast (alarm +
- * media, both maxed, so any OEM 200%-volume boost is ridden whichever path
- * it hooks), no mercy ramp, plus a voice shouting the sleeper's name.
+ * media, both maxed) + 200% loudness boost past the max-volume ceiling,
+ * no mercy ramp, plus a voice shouting the sleeper's name. Can be forced
+ * remotely per alarm (sender's Max violence switch) even when OFF locally.
  */
 object AlarmPlayer {
     private const val NOTIF_ID = 4242
     private const val TIMEOUT_MS = 180_000L
+    private const val BOOST_GAIN_MB = 1000 // ~200% loudness on Eater streams
 
     private var player: MediaPlayer? = null
     private var player2: MediaPlayer? = null
+    private var boost1: LoudnessEnhancer? = null
+    private var boost2: LoudnessEnhancer? = null
     private var rampTimer: CountDownTimer? = null
     private var timeoutTimer: CountDownTimer? = null
     private var shoutTimer: CountDownTimer? = null
@@ -82,15 +87,23 @@ object AlarmPlayer {
         }
     }
 
+    /** ~200% loudness boost past the max-volume ceiling. Null when unsupported. */
+    private fun attachBoost(sessionId: Int): LoudnessEnhancer? = runCatching {
+        LoudnessEnhancer(sessionId).apply {
+            setTargetGain(BOOST_GAIN_MB)
+            enabled = true
+        }
+    }.getOrNull()
+
     @Synchronized
-    fun start(context: Context, alarmId: String, fromName: String, sound: String) {
+    fun start(context: Context, alarmId: String, fromName: String, sound: String, forceEater: Boolean = false) {
         if (playingId == alarmId) return
         val appCtx = context.applicationContext
         recoverUnrestoredVolume(appCtx)
         stop(appCtx, silent = true)
         playingId = alarmId
         runCatching {
-            val eater = FamilySync.isEaterOn()
+            val eater = forceEater || FamilySync.isEaterOn()
             val audio = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             savedVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
             savedMusicVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -133,6 +146,8 @@ object AlarmPlayer {
             if (eater) {
                 // No mercy ramp: instant 100% on both streams.
                 mp.setVolume(1f, 1f)
+                // 200% loudness boost past the max-volume ceiling.
+                boost1 = attachBoost(mp.audioSessionId)
                 runCatching {
                     val mp2 = MediaPlayer()
                     val afd2 = appCtx.resources.openRawResourceFd(res)
@@ -150,6 +165,7 @@ object AlarmPlayer {
                     mp2.setVolume(1f, 1f)
                     mp2.start()
                     player2 = mp2
+                    boost2 = attachBoost(mp2.audioSessionId)
                 }
                 runCatching {
                     tts = TextToSpeech(appCtx) { status ->
@@ -203,7 +219,7 @@ object AlarmPlayer {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(appCtx, "alarms")
-                .setContentTitle("⏰ Wake up! Alarm from $fromName")
+                .setContentTitle(if (forceEater) "🔥 MAX blast from $fromName" else "⏰ Wake up! Alarm from $fromName")
                 .setContentText("Tap to open the dismiss screen.")
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentIntent(pending)
@@ -234,10 +250,20 @@ object AlarmPlayer {
         timeoutTimer = null
         shoutTimer = null
         runCatching {
+            boost1?.enabled = false
+            boost1?.release()
+        }
+        boost1 = null
+        runCatching {
             player?.stop()
             player?.release()
         }
         player = null
+        runCatching {
+            boost2?.enabled = false
+            boost2?.release()
+        }
+        boost2 = null
         runCatching {
             player2?.stop()
             player2?.release()

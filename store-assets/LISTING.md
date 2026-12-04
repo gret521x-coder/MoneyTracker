@@ -79,6 +79,7 @@ FEATURES
 • Transfer polish: clear direction labels, transfer edit chip, Savings filter, fresh-install pot guard, AI knows savings
 • SOS button moves to the top bar beside themes (map overlay removed)
 • Member rename: pencil beside your name, syncs to the whole family; school check-in retired
+• Wake alarms: Max violence forces full Eater mode remotely + 200% loudness boost
 
 PRIVATE BY DESIGN
 Your data syncs only between your own family devices via your private

@@ -276,7 +276,7 @@ fun AccountDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Eater of Dreams mode", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "For a dedicated waker tablet: dual-stream max blast + voice shouts. No mercy.",
+                            "For a dedicated waker tablet: dual-stream max blast + 200% boost + voice shouts. No mercy.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
