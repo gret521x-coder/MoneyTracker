@@ -580,6 +580,8 @@ fun FamilyMap(
                 if (badge != null) {
                     icon = badge
                 }
+                // No info window: the member card below already shows it all.
+                setOnMarkerClickListener { _, _ -> true }
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
             }
             animateMarker(map, uid, marker, point)
@@ -631,6 +633,7 @@ fun FamilyMap(
             this.title = title
             this.snippet = snippet
             this.icon = icon
+            setOnMarkerClickListener { _, _ -> true }
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
         }
         animateMarker(map, key, marker, center)
@@ -811,6 +814,7 @@ fun FamilyMap(
                         Marker(map).apply {
                             position = pending
                             title = "New place"
+                            setOnMarkerClickListener { _, _ -> true }
                         }
                     )
                 }
