@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,7 @@ import com.example.moneytracker.ai.getModel
 import com.example.moneytracker.ai.saveApiKey
 import com.example.moneytracker.ai.saveModel
 import com.example.moneytracker.money.currentPaydayStatus
+import com.example.moneytracker.sync.FamilySync
 import kotlinx.coroutines.launch
 
 private val boldRe = Regex("\\*\\*(.+?)\\*\\*")
@@ -110,6 +112,7 @@ fun AiScreen(state: MoneyUiState) {
     var keySaved by remember { mutableStateOf(getApiKey(context).isNotBlank()) }
     var showKeyDialog by remember { mutableStateOf(false) }
     val payday = remember { currentPaydayStatus(context) }
+    val savings by FamilySync.savings.collectAsState()
     val insights = remember(state) { computeInsights(state, payday) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var input by remember { mutableStateOf("") }
@@ -132,7 +135,7 @@ fun AiScreen(state: MoneyUiState) {
         thinking = true
         scope.launch {
             val history = messages.dropLast(1).toList()
-            when (val ans = askGemini(context, buildDigest(state, payday), history, q)) {
+            when (val ans = askGemini(context, buildDigest(state, payday, savings), history, q)) {
                 is AiAnswer.Ok -> messages += ChatMessage(false, ans.text)
                 is AiAnswer.Err -> messages += ChatMessage(false, "⚠️ " + ans.text)
             }

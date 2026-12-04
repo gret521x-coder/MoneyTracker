@@ -674,6 +674,7 @@ private fun Dashboard(
     onEditSavings: () -> Unit,
     onTransfer: () -> Unit
 ) {
+    val savingsLoaded by FamilySync.savingsLoaded.collectAsState()
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -776,7 +777,7 @@ private fun Dashboard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "💰 Savings  ${money(savings)}",
+                            "💰 Savings  " + if (savingsLoaded) money(savings) else "···",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimary,
@@ -1366,6 +1367,13 @@ private fun FilterMenu(
                         onClick = { onCategorySelected(category); catExpanded = false }
                     )
                 }
+                DropdownMenuItem(
+                    text = { Text("Savings") },
+                    leadingIcon = {
+                        if (selectedCategory == "Savings") Icon(Icons.Filled.Check, contentDescription = null)
+                    },
+                    onClick = { onCategorySelected("Savings"); catExpanded = false }
+                )
             }
         }
     }
@@ -1404,8 +1412,12 @@ private fun TransactionRow(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    transaction.category +
-                        (transaction.note.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                    when (transaction.type) {
+                        TYPE_TRANSFER_OUT -> "Balance → Savings"
+                        TYPE_TRANSFER_IN -> "Savings → Balance"
+                        else -> transaction.category +
+                            (transaction.note.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+                    },
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
@@ -1420,7 +1432,7 @@ private fun TransactionRow(
                 )
             }
             Text(
-                if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN) "+${money(transaction.amountCentavos)}" else money(transaction.amountCentavos),
+                (if (transaction.type == TYPE_TRANSFER_OUT) "−" else if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN) "+" else "") + money(transaction.amountCentavos),
                 fontWeight = FontWeight.Bold,
                 color = if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN) {
                     Color(0xFF2F9E44)
@@ -1469,6 +1481,13 @@ private fun TransactionDialog(
                         onClick = { selectedType = TYPE_EXPENSE },
                         label = { Text("Expense") }
                     )
+                    if (existing?.type == TYPE_TRANSFER_OUT || existing?.type == TYPE_TRANSFER_IN) {
+                        FilterChip(
+                            selected = selectedType == TYPE_TRANSFER_OUT || selectedType == TYPE_TRANSFER_IN,
+                            onClick = { selectedType = existing?.type ?: TYPE_EXPENSE },
+                            label = { Text("Transfer") }
+                        )
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
