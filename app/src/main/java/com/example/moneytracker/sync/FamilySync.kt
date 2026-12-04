@@ -29,6 +29,9 @@ import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.ktx.Firebase
 import android.os.SystemClock
 import com.google.android.gms.location.ActivityRecognition
+import com.google.android.gms.location.ActivityTransition
+import com.google.android.gms.location.ActivityTransitionRequest
+import com.google.android.gms.location.DetectedActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -516,6 +519,10 @@ object FamilySync {
                 ActivityRecognition.getClient(appContext)
                     .removeActivityUpdates(activityPendingIntent(appContext))
             }
+            runCatching {
+                ActivityRecognition.getClient(appContext)
+                    .removeActivityTransitionUpdates(transitionPendingIntent(appContext))
+            }
         }
     }
 
@@ -544,28 +551,88 @@ object FamilySync {
      * request while sharing still says ON.
      */
     fun ensureActivityUpdates(context: Context) {
+        val appContext = context.applicationContext
         runCatching {
-            ActivityRecognition.getClient(context.applicationContext)
-                .requestActivityUpdates(30_000L, activityPendingIntent(context))
+            ActivityRecognition.getClient(appContext)
+                .requestActivityUpdates(30_000L, activityPendingIntent(appContext))
+        }
+        // Event-driven transitions (ENTER/EXIT vehicle/foot/bike/still): fire
+        // in seconds instead of waiting for the next 30 s poll — the
+        // Life360-style fast path for drive/walk start detection.
+        runCatching {
+            val transitions = listOf(
+                DetectedActivity.IN_VEHICLE,
+                DetectedActivity.ON_BICYCLE,
+                DetectedActivity.ON_FOOT,
+                DetectedActivity.RUNNING,
+                DetectedActivity.STILL
+            ).flatMap { type ->
+                listOf(
+                    ActivityTransition.Builder()
+                        .setActivityType(type)
+                        .setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_ENTER)
+                        .build(),
+                    ActivityTransition.Builder()
+                        .setActivityType(type)
+                        .setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_EXIT)
+                        .build()
+                )
+            }
+            ActivityRecognition.getClient(appContext)
+                .requestActivityTransitionUpdates(
+                    ActivityTransitionRequest(transitions),
+                    transitionPendingIntent(appContext)
+                )
         }
     }
 
     /** Heartbeat of the last activity result; the GPS fallback covers silence. */
-    private var lastArAt = 0L
+    @Volatile private var lastArAt = 0L
+
+    /** Last label AR itself reported (never overwritten by GPS overrides). */
+    @Volatile private var lastArLabel = ""
 
     fun noteActivityResult() {
+        lastArAt = SystemClock.elapsedRealtime()
+    }
+
+    fun noteArLabel(label: String) {
+        lastArLabel = label
         lastArAt = SystemClock.elapsedRealtime()
     }
 
     fun isActivitySilent(): Boolean =
         SystemClock.elapsedRealtime() - lastArAt > 120_000L
 
+    /**
+     * True when AR recently claimed human-powered motion. GPS speed can't
+     * tell a 20 km/h cyclist from a car — only AR can — so a fresh
+     * bike/run claim vetoes the speed-is-truth driving override.
+     */
+    fun arClaimsHumanPower(): Boolean =
+        !isActivitySilent() && lastArLabel in setOf("cycling", "running")
+
     private val _moving = MutableStateFlow(false)
     val moving: StateFlow<Boolean> = _moving.asStateFlow()
 
-    /** Called when motion state changes; switches the tracking profile. */
-    fun setMoving(context: Context, moving: Boolean) {
-        if (_moving.value == moving) return
+    /** Consecutive same-state votes; debounced flips need 2. */
+    @Volatile private var movingVotes = 0
+
+    /**
+     * Called when motion state changes; switches the tracking profile.
+     * Debounced by default: a flip needs 2 consecutive same-state votes,
+     * so one borderline AR update can't flap the GPS profile (each flip
+     * re-registers the Fused client and stalls fixes for seconds).
+     * Pass immediate = true for high-signal evidence (GPS speed, trip
+     * state, transition events) that must flip the profile NOW.
+     */
+    fun setMoving(context: Context, moving: Boolean, immediate: Boolean = false) {
+        if (_moving.value == moving) {
+            movingVotes = 0
+            return
+        }
+        if (!immediate && ++movingVotes < 2) return
+        movingVotes = 0
         _moving.value = moving
         if (_sharingEnabled.value) {
             LocationShareService.applyProfile(context.applicationContext, moving)
@@ -577,6 +644,17 @@ object FamilySync {
         return PendingIntent.getBroadcast(
             context.applicationContext,
             0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
+    }
+
+    /** Separate request code: poll + transition requests coexist. */
+    private fun transitionPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context.applicationContext, ActivityReceiver::class.java)
+        return PendingIntent.getBroadcast(
+            context.applicationContext,
+            1,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         )

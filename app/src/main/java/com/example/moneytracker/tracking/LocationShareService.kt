@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * flowing when the app is in the background.
  *
  * Two tracking profiles, switched automatically by motion state:
- * - ECO (still): every 45 s / 25 m, balanced power.
+ * - ECO (still): every 30 s / 25 m, balanced power, no batching.
  * - LIVE (driving/walking/…): every ~5 s, high accuracy, NO displacement
  *   gate so red lights still report (speed ~0 + fresh timestamp = stopped).
  * An active trip pins LIVE until it ends — stopping never drops to ECO.
@@ -117,24 +117,25 @@ class LocationShareService : Service() {
                     }
                 }
                 val loc = fixes.last()
-                // GPS fallback when activity recognition is silent: infer
-                // motion from speed so Driving still shows.
-                val inferred: String? = if (FamilySync.isActivitySilent()) {
-                    val kmh = speed * 3.6f
-                    when {
-                        speed < 0 -> null
-                        kmh >= 8 -> "driving"
-                        kmh >= 3 -> "walking"
-                        else -> "still"
-                    }
-                } else null
+                // Speed-is-truth: GPS speed overrides AR (AR lags 30-90 s on
+                // transitions and often reports confident "still" mid-drive).
+                // Only AR's human-power claims (bike/run) survive fast GPS.
+                val inferred: String? = when {
+                    speed < 0 -> null
+                    speed * 3.6f >= 8 ->
+                        if (FamilySync.arClaimsHumanPower()) null else "driving"
+                    speed * 3.6f >= 3 ->
+                        if (FamilySync.arClaimsHumanPower()) null else "walking"
+                    FamilySync.isActivitySilent() -> "still"
+                    else -> null
+                }
                 if (TripEngine.isActive()) {
                     // Mid-trip: pin LIVE even at red lights — speed ~0 must
                     // never drop to ECO, or the pin freezes when watched.
-                    FamilySync.setMoving(svc, true)
-                } else if (speed >= 0 && speed * 3.6f >= 8) {
-                    // Fast GPS movement always deserves LIVE tracking.
-                    FamilySync.setMoving(svc, true)
+                    FamilySync.setMoving(svc, true, immediate = true)
+                } else if (inferred == "driving") {
+                    // Fast GPS movement always deserves LIVE tracking, now.
+                    FamilySync.setMoving(svc, true, immediate = true)
                 } else if (inferred != null) {
                     FamilySync.setMoving(svc, inferred != "still")
                 }
@@ -270,6 +271,9 @@ class LocationShareService : Service() {
         runCatching {
             FamilySync.init(application as Application)
             FamilySync.start()
+            // Re-arm on EVERY start: reboot/START_STICKY/task-swipe revivals
+            // come through here, and activity requests die with the process.
+            FamilySync.ensureActivityUpdates(this)
         }
         if (!collectingPlaces) {
             collectingPlaces = true
@@ -318,12 +322,14 @@ class LocationShareService : Service() {
                 .setMaxUpdateDelayMillis(10_000L)
                 .build()
         } else {
-            // 45 s cadence: trip starts lag one fix less, still sips battery.
+            // 30 s cadence, no batching: the first motion fix arrives fast
+            // enough for speed-is-truth to flip the label in ~30 s worst
+            // case, while still sipping battery when truly stationary.
             LocationRequest.Builder(
                 Priority.PRIORITY_BALANCED_POWER_ACCURACY,
-                45 * 1000L
+                30 * 1000L
             ).setMinUpdateDistanceMeters(25f)
-                .setMaxUpdateDelayMillis(90 * 1000L)
+                .setMaxUpdateDelayMillis(30 * 1000L)
                 .build()
         }
         try {
