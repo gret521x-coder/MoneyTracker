@@ -33,9 +33,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
 import java.time.YearMonth
@@ -223,6 +225,9 @@ object FamilySync {
     private val _savings = MutableStateFlow(0L)
     /** Family savings pot (centavos) — independent from balance, edited explicitly. */
     val savings: StateFlow<Long> = _savings.asStateFlow()
+
+    private val _savingsLoaded = MutableStateFlow(false)
+    val savingsLoaded: StateFlow<Boolean> = _savingsLoaded.asStateFlow()
 
     private val _checkins = MutableStateFlow<List<Checkin>>(emptyList())
     val checkins: StateFlow<List<Checkin>> = _checkins.asStateFlow()
@@ -793,9 +798,19 @@ object FamilySync {
         }.isSuccess
     }
 
-    /** Moves the pot by delta (transfers). Clamped at zero. */
-    suspend fun adjustSavings(deltaCentavos: Long): Boolean =
-        setSavings(_savings.value + deltaCentavos)
+    /**
+     * Moves the pot by delta (transfers). Clamped at zero. Waits briefly for
+     * the cloud value first so a fresh install can't overwrite the pot with
+     * local zero + delta.
+     */
+    suspend fun adjustSavings(deltaCentavos: Long): Boolean {
+        if (ready()) {
+            runCatching {
+                withTimeout(8000L) { savingsLoaded.first { it } }
+            }
+        }
+        return setSavings(_savings.value + deltaCentavos)
+    }
 
     suspend fun markBillPaid(id: String): Boolean {
         if (!ready()) return false
@@ -1546,6 +1561,7 @@ object FamilySync {
         }
         savingsListener = metaCol().document("savings").addSnapshotListener { snap, _ ->
             snap?.getLong("amount")?.let { _savings.value = it }
+            _savingsLoaded.value = true
         }
         checkinsListener = checkinsCol().orderBy("at", Query.Direction.DESCENDING).limit(30)
             .addSnapshotListener { snap, _ ->

@@ -169,10 +169,11 @@ fun computeInsights(state: MoneyUiState, payday: PaydayStatus? = null): List<Ins
 // ---------- Gemini chat ----------
 
 /** Compact spending digest sent with each question (keeps token use tiny). */
-fun buildDigest(state: MoneyUiState, payday: PaydayStatus? = null): String {
+fun buildDigest(state: MoneyUiState, payday: PaydayStatus? = null, savings: Long = 0L): String {
     val monthName = state.month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US))
     val sb = StringBuilder()
     sb.append("Month: $monthName. Income ${money(state.income)}, expenses ${money(state.expenses)}. ")
+    if (savings > 0) sb.append("Savings pot ${money(savings)} (separate envelope). ")
     state.budget?.let { sb.append("Budget limit ${money(it)}. ") }
     payday?.let {
         sb.append("Next payday ${formatPayday(it.next)} (${it.daysUntil} days). ")
