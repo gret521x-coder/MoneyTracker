@@ -230,6 +230,13 @@ object FamilySync {
     private val _savingsLoaded = MutableStateFlow(false)
     val savingsLoaded: StateFlow<Boolean> = _savingsLoaded.asStateFlow()
 
+    private val _loanable = MutableStateFlow(0L)
+    /** Available loan amount (centavos) — display only, never touches balance. */
+    val loanable: StateFlow<Long> = _loanable.asStateFlow()
+
+    private val _loanableLoaded = MutableStateFlow(false)
+    val loanableLoaded: StateFlow<Boolean> = _loanableLoaded.asStateFlow()
+
     private val _checkins = MutableStateFlow<List<Checkin>>(emptyList())
     val checkins: StateFlow<List<Checkin>> = _checkins.asStateFlow()
 
@@ -254,6 +261,7 @@ object FamilySync {
     private var batteryListener: ListenerRegistration? = null
     private var billsListener: ListenerRegistration? = null
     private var savingsListener: ListenerRegistration? = null
+    private var loanableListener: ListenerRegistration? = null
     private var checkinsListener: ListenerRegistration? = null
     private var eventsListener: ListenerRegistration? = null
     private var pollsListener: ListenerRegistration? = null
@@ -799,6 +807,23 @@ object FamilySync {
         }.isSuccess
     }
 
+    /** Sets the available loan amount. Display only — never touches balance. */
+    suspend fun setLoanable(amountCentavos: Long): Boolean {
+        val amt = amountCentavos.coerceAtLeast(0L)
+        _loanable.value = amt
+        if (!ready()) return false
+        return runCatching {
+            metaCol().document("loanable").set(
+                mapOf(
+                    "amount" to amt,
+                    "updatedAt" to System.currentTimeMillis(),
+                    "by" to ownerName()
+                ),
+                SetOptions.merge()
+            ).await()
+        }.isSuccess
+    }
+
     /** Sets the savings pot. Never touches balance — the two are independent. */
     suspend fun setSavings(amountCentavos: Long): Boolean {
         val amt = amountCentavos.coerceAtLeast(0L)
@@ -1329,6 +1354,7 @@ object FamilySync {
         batteryListener?.remove()
         billsListener?.remove()
         savingsListener?.remove()
+        loanableListener?.remove()
         checkinsListener?.remove()
         eventsListener?.remove()
         pollsListener?.remove()
@@ -1582,6 +1608,10 @@ object FamilySync {
             snap?.getLong("amount")?.let { _savings.value = it }
             _savingsLoaded.value = true
         }
+        loanableListener = metaCol().document("loanable").addSnapshotListener { snap, _ ->
+            snap?.getLong("amount")?.let { _loanable.value = it }
+            _loanableLoaded.value = true
+        }
         checkinsListener = checkinsCol().orderBy("at", Query.Direction.DESCENDING).limit(30)
             .addSnapshotListener { snap, _ ->
                 if (snap == null) return@addSnapshotListener
@@ -1725,6 +1755,7 @@ object FamilySync {
         batteryListener?.remove()
         billsListener?.remove()
         savingsListener?.remove()
+        loanableListener?.remove()
         checkinsListener?.remove()
         eventsListener?.remove()
         pollsListener?.remove()
@@ -1741,6 +1772,7 @@ object FamilySync {
         batteryListener = null
         billsListener = null
         savingsListener = null
+        loanableListener = null
         checkinsListener = null
         eventsListener = null
         pollsListener = null

@@ -161,8 +161,10 @@ fun MoneyTrackerApp(
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
     var showSavingsDialog by remember { mutableStateOf(false) }
+    var showLoanableDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
     val savings by FamilySync.savings.collectAsState()
+    val loanable by FamilySync.loanable.collectAsState()
     var showPaydayDialog by remember { mutableStateOf(false) }
     var paydayTick by remember { mutableIntStateOf(0) }
     var showAccountDialog by remember { mutableStateOf(false) }
@@ -406,6 +408,8 @@ fun MoneyTrackerApp(
                         savings = savings,
                         onEditSavings = { showSavingsDialog = true },
                         onTransfer = { showTransferDialog = true },
+                        loanable = loanable,
+                        onEditLoanable = { showLoanableDialog = true },
                         onEdit = {
                             editingTransaction = it
                             showTransactionDialog = true
@@ -487,6 +491,19 @@ fun MoneyTrackerApp(
                 showSavingsDialog = false
                 scope.launch { FamilySync.setSavings(it) }
             }
+        )
+    }
+
+    if (showLoanableDialog) {
+        SavingsDialog(
+            current = loanable,
+            onDismiss = { showLoanableDialog = false },
+            onSave = {
+                showLoanableDialog = false
+                scope.launch { FamilySync.setLoanable(it) }
+            },
+            title = "Loanable",
+            blurb = "Available loan amount — display only, balance won't change."
         )
     }
 
@@ -656,7 +673,9 @@ private fun MoneySection(
     familyCode: String?,
     savings: Long,
     onEditSavings: () -> Unit,
-    onTransfer: () -> Unit
+    onTransfer: () -> Unit,
+    loanable: Long,
+    onEditLoanable: () -> Unit
 ) {
     var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills
     Column(modifier = Modifier.fillMaxSize()) {
@@ -693,7 +712,9 @@ private fun MoneySection(
                     familyCode = familyCode,
                     savings = savings,
                     onEditSavings = onEditSavings,
-                    onTransfer = onTransfer
+                    onTransfer = onTransfer,
+                    loanable = loanable,
+                    onEditLoanable = onEditLoanable
                 )
             } else if (moneySubTab == 1) {
                 History(
@@ -721,9 +742,12 @@ private fun Dashboard(
     familyCode: String?,
     savings: Long,
     onEditSavings: () -> Unit,
-    onTransfer: () -> Unit
+    onTransfer: () -> Unit,
+    loanable: Long,
+    onEditLoanable: () -> Unit
 ) {
     val savingsLoaded by FamilySync.savingsLoaded.collectAsState()
+    val loanableLoaded by FamilySync.loanableLoaded.collectAsState()
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -809,17 +833,40 @@ private fun Dashboard(
                             )
                     )
                     Column(Modifier.padding(20.dp)) {
-                        Text(
-                            "Available Balance",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    Text(
-                        money(state.balance),
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Available Balance",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Text(
+                                    money(state.balance),
+                                    style = MaterialTheme.typography.displaySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                modifier = Modifier.clickable { onEditLoanable() }
+                            ) {
+                                Text(
+                                    "Loanable",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Text(
+                                    if (loanableLoaded) money(loanable) else "···",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1683,7 +1730,9 @@ private fun TransactionDialog(
 private fun SavingsDialog(
     current: Long,
     onDismiss: () -> Unit,
-    onSave: (Long) -> Unit
+    onSave: (Long) -> Unit,
+    title: String = "Savings",
+    blurb: String = "Family savings pot — separate from balance. Edit freely; balance won't change."
 ) {
     var amountText by remember(current) {
         mutableStateOf(if (current > 0) centavosToInput(current) else "")
@@ -1692,10 +1741,10 @@ private fun SavingsDialog(
     val amountError = amountText.isNotBlank() && parsedAmount == null
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Savings") },
+        title = { Text(title) },
         text = {
             Column {
-                Text("Family savings pot — separate from balance. Edit freely; balance won't change.")
+                Text(blurb)
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = amountText,
