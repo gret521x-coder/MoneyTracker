@@ -92,7 +92,7 @@ SDKs, and no third party that can read your family. Full policy: [`docs/privacy.
 
 - **Stack:** Kotlin, Jetpack Compose (Material 3), Room, Coroutines, Firebase Auth + Firestore, osmdroid maps, TomTom + Gemini REST APIs
 - **Build without Android Studio:** push a branch → the **Build APK** workflow produces a signed APK artifact. Tagged `main` builds ship through the **Release APK** workflow to GitHub Releases, which the in-app updater reads.
-- **First-time Firebase setup:** create a project, enable Google auth, register the app package, download `google-services.json` into `app/` (gitignored — CI injects it from secrets), create a Firestore database, and publish [`firestore.rules`](firestore.rules).
+- **First-time Firebase setup:** create a project, enable Google auth, register the app package, download `google-services.json` into `app/` (gitignored — CI injects it from secrets), create a Firestore database, and publish [`firestore.rules`](docs/firestore.rules).
 - **Layout:** `app/src/main/java/com/example/moneytracker/` — `ui/` (Compose screens), `sync/` (family cloud engine), `tracking/` (location/activity/trips/alarms), `traffic/` (TomTom), `ai/` (Buddy + insights), `money/` (payday/recurring), `data/` (Room), `update/` (self-updater).
 
 </details>
