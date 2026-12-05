@@ -1498,10 +1498,12 @@ private fun CategoryDonut(
         verticalAlignment = Alignment.CenterVertically,
         // Roomier donut (v2.82): 140dp ring, legend pushed right —
         // trackless bars are short now so they don't need the width.
-        horizontalArrangement = Arrangement.spacedBy(20.dp)
+        // Pushed-right legend (v2.83): donut takes the room, fixed legend
+        // hugs the right edge, slack lives in the middle as breathing space.
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(140.dp)) {
+            Canvas(modifier = Modifier.size(150.dp)) {
                 var start = -90f
                 slices.forEach { (_, amount, color) ->
                     val sweep = amount.toFloat() / total.toFloat() * 360f
@@ -1531,8 +1533,10 @@ private fun CategoryDonut(
                 )
             }
         }
+        // Compact legend (v2.83): 124dp fixed — short percent bars
+        // don't need fluid width; the donut takes the rest.
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.width(124.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             slices.forEach { (name, amount, color) ->
@@ -1571,7 +1575,7 @@ private fun CategoryDonut(
                     Spacer(Modifier.height(2.dp))
                     // Trackless bar (v2.81): length IS the share — the
                     // unfilled part shows nothing, so rows stop looking
-                    // full. 3.5% floor keeps dust slices visible as a nub.
+                    // full. 5% floor keeps dust slices visible as a nub.
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1579,7 +1583,7 @@ private fun CategoryDonut(
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(progress.coerceAtLeast(0.035f))
+                                .fillMaxWidth(progress.coerceAtLeast(0.05f))
                                 .height(6.dp)
                                 .background(
                                     color = if (over) {
