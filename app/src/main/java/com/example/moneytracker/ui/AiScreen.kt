@@ -187,7 +187,6 @@ private fun pickSuggestions(messages: List<ChatMessage>, count: Int, seed: Int):
  * AI Budget Buddy: offline smart insights on top (always work),
  * Gemini chat below (needs your own free API key, stored on this phone only).
  */
-@Composable
 private val MONEY_HINT = Regex("\\d")
 
 /** Downscale a receipt photo to a 1024px JPEG base64 for Gemini vision (v2.84). */
@@ -207,6 +206,7 @@ private fun uriToReceiptB64(context: Context, uri: Uri): String? = runCatching {
     Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }.getOrNull()
 
+@Composable
 fun AiScreen(state: MoneyUiState, onDraft: (TransactionEntity) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
