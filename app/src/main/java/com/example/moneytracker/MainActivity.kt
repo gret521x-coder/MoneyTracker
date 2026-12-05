@@ -5,7 +5,14 @@ package com.example.moneytracker
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.example.moneytracker.ui.AnimatedSplash
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,22 +37,32 @@ class MainActivity : ComponentActivity() {
         setContent {
             var themeMode by remember { mutableStateOf(loadThemeMode(this@MainActivity)) }
             var appTheme by remember { mutableStateOf(loadAppTheme(this@MainActivity)) }
+            var showSplash by remember { mutableStateOf(true) }
             MoneyTrackerTheme(mode = themeMode, theme = appTheme) {
                 val session: SessionViewModel = viewModel()
-                AuthGate(session = session) {
-                    MoneyTrackerApp(
-                        session = session,
-                        themeMode = themeMode,
-                        onThemeModeChange = {
-                            themeMode = it
-                            saveThemeMode(this@MainActivity, it)
-                        },
-                        theme = appTheme,
-                        onThemeChange = {
-                            appTheme = it
-                            saveAppTheme(this@MainActivity, it)
-                        }
-                    )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AuthGate(session = session) {
+                        MoneyTrackerApp(
+                            session = session,
+                            themeMode = themeMode,
+                            onThemeModeChange = {
+                                themeMode = it
+                                saveThemeMode(this@MainActivity, it)
+                            },
+                            theme = appTheme,
+                            onThemeChange = {
+                                appTheme = it
+                                saveAppTheme(this@MainActivity, it)
+                            }
+                        )
+                    }
+                    // Animated brand moment over first content, then gone.
+                    AnimatedVisibility(
+                        visible = showSplash,
+                        exit = fadeOut(animationSpec = tween(600))
+                    ) {
+                        AnimatedSplash(onFinished = { showSplash = false })
+                    }
                 }
             }
         }
