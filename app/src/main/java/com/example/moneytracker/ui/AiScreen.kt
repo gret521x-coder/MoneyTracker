@@ -470,7 +470,8 @@ fun AiScreen(state: MoneyUiState, onDraft: (TransactionEntity) -> Unit) {
             )
             IconButton(
                 onClick = { send(input) },
-                enabled = input.isNotBlank() && !thinking
+                // Photo alone can send (v2.85): attach → tap send, no words needed.
+                enabled = (input.isNotBlank() || pendingImage != null) && !thinking
             ) {
                 Icon(Icons.Filled.Send, contentDescription = "Send")
             }
