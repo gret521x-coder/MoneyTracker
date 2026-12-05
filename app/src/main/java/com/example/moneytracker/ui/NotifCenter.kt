@@ -87,6 +87,15 @@ private fun driveLine(ev: DriveEvent): NotifItem {
     }
 }
 
+private fun crashLine(r: CrashReport): NotifItem {
+    val who = r.name.ifBlank { "Family" }
+    val device = r.device.ifBlank { "A phone" }
+    val meta = "$who · v${r.appVersion.ifBlank { "?" }} · Android ${r.android.ifBlank { "?" }}"
+    val exc = r.trace.lines().getOrNull(1)?.take(120)?.takeIf { it.isNotBlank() }
+    val sub = listOf(meta, exc).filterNotNull().joinToString(" · ")
+    return NotifItem("🔴", "$device crashed", sub, r.at, urgent = true)
+}
+
 private fun arrivalLine(ev: ArrivalEvent): NotifItem {
     val who = ev.name.ifBlank { "Family" }
     val place = ev.place.ifBlank { "a place" }

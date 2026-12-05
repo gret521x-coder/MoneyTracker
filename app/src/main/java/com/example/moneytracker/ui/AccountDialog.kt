@@ -344,6 +344,24 @@ fun AccountDialog(
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("Share crash reports", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "After a crash, the next launch sends the log to your family so it can be fixed. Shows in the 🔔 bell.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = shareCrashes,
+                        onCheckedChange = { on ->
+                            shareCrashes = on
+                            CrashReporter.setSharing(context, on)
+                        }
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text("Siren test", fontWeight = FontWeight.SemiBold)
                         Text(
                             sirenInfo,

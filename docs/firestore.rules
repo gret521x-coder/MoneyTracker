@@ -91,6 +91,9 @@ service cloud.firestore {
       match /alarms/{alarmId} {
         allow read, write: if isMember(familyId);
       }
+      match /crashReports/{reportId} {
+        allow read, write: if isMember(familyId);
+      }
     }
   }
 }

@@ -377,6 +377,7 @@ object FamilySync {
     private fun photosCol() = familyDoc().collection("memberPhotos")
 
     private fun arrivalsCol() = familyDoc().collection("arrivals")
+    private fun crashReportsCol() = familyDoc().collection("crashReports")
 
     private fun sosCol() = familyDoc().collection("sos")
 

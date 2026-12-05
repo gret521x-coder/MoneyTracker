@@ -312,6 +312,13 @@ fun MoneyTrackerApp(
         }
     }
 
+    // Crash inbox: after a crash, the first launch with a family uploads
+    // the log once (CrashReporter dedupes by file mtime).
+    val familyId by FamilySync.familyId.collectAsState()
+    LaunchedEffect(familyId) {
+        if (familyId != null) CrashReporter.maybeUpload(context)
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {

@@ -1,6 +1,6 @@
 # Money Tracker — Privacy Policy
 
-Effective: December 2, 2026 · Developer: Gret (gret521x@gmail.com)
+Effective: December 5, 2026 · Developer: Gret (gret521x@gmail.com)
 
 Money Tracker ("the app") is a family budgeting app. This policy explains
 what data the app collects and how it is used.
