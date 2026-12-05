@@ -964,6 +964,17 @@ private fun Dashboard(
                 else -> "Good evening!"
             }
             val mine = FamilySync.ownerName().substringBefore(" ").ifBlank { "there" }
+            // Same photo decode as the top bar (v2.82): Dashboard is a
+            // separate composable, so it reads the synced map itself.
+            val dashPhotos by FamilySync.photos.collectAsState()
+            val myPhotoBmp = remember(dashPhotos) {
+                runCatching {
+                    val uid = FamilySync.myUid() ?: return@runCatching null
+                    val b64 = dashPhotos[uid] ?: return@runCatching null
+                    val bytes = Base64.decode(b64, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }.getOrNull()
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
