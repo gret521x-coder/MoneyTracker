@@ -78,6 +78,7 @@ import com.example.moneytracker.tracking.AlarmPlayer
 import com.example.moneytracker.traffic.saveTomTomKey
 import com.example.moneytracker.ai.saveModel
 import com.example.moneytracker.CrashLog
+import com.example.moneytracker.CrashReporter
 import com.example.moneytracker.sync.FamilySync
 import java.io.ByteArrayOutputStream
 
@@ -97,6 +98,7 @@ fun AccountDialog(
     val photos by FamilySync.photos.collectAsState()
     val sharing by FamilySync.sharingEnabled.collectAsState()
     var eater by remember { mutableStateOf(FamilySync.isEaterOn()) }
+    var shareCrashes by remember { mutableStateOf(CrashReporter.isSharingOn(context)) }
     var keySaved by remember { mutableStateOf(getApiKey(context).isNotBlank()) }
     var keyTail by remember { mutableStateOf(getApiKey(context).takeLast(4)) }
     var modelName by remember { mutableStateOf(modelLabel(getModel(context))) }

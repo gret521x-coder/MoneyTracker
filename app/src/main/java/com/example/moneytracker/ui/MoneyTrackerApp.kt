@@ -109,6 +109,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.tasks.await
 import com.example.moneytracker.BuildConfig
+import com.example.moneytracker.CrashReporter
 import com.example.moneytracker.data.TransactionEntity
 import com.example.moneytracker.money.PaydayStatus
 import com.example.moneytracker.money.clearPaySettings

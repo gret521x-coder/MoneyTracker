@@ -14,6 +14,10 @@ what data the app collects and how it is used.
 - **Location (only while sharing is ON):** your live position and motion
   state (still, walking, driving) and battery level shared with your family members. Turn
   sharing off anytime in the Family tab.
+- **Crash reports (only while sharing is ON):** after a crash, the next
+  launch may upload the error log with your device model and app version
+  to your family wallet so the family can see and fix it. Turn sharing
+  off anytime in Account.
 
 The app collects no contacts, no photos, and runs no advertising or
 analytics SDKs.

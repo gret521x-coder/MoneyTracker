@@ -116,6 +116,17 @@ data class ArrivalEvent(
     val at: Long = 0L
 )
 
+data class CrashReport(
+    val id: String = "",
+    val uid: String = "",
+    val name: String = "Family",
+    val device: String = "",
+    val android: String = "",
+    val appVersion: String = "",
+    val trace: String = "",
+    val at: Long = 0L
+)
+
 data class SosAlert(
     val id: String = "",
     val uid: String = "",
@@ -1638,6 +1649,73 @@ object FamilySync {
                 )
             }
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Family crash inbox (v2.73): uploads this phone's last crash so the
+     * whole family can see it in the bell. Returns true only if the server
+     * accepted it (caller marks the crash sent). Fails silently when the
+     * updated rules aren't published yet — retries on a later launch.
+     */
+    suspend fun uploadCrashReport(
+        device: String,
+        android: String,
+        appVersion: String,
+        trace: String
+    ): Boolean {
+        if (!ready()) return false
+        val uid = currentUid() ?: return false
+        return runCatching {
+            crashReportsCol().add(
+                mapOf(
+                    "uid" to uid,
+                    "name" to ownerName(),
+                    "device" to device,
+                    "android" to android,
+                    "appVersion" to appVersion,
+                    "trace" to trace.take(4000),
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+            pruneCrashReports()
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun getCrashReports(limit: Int = 10): List<CrashReport> {
+        if (!configured || _familyId.value == null) return emptyList()
+        return runCatching {
+            val snap = crashReportsCol()
+                .orderBy("at", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(limit.toLong()).get().await()
+            snap.documents.mapNotNull { d ->
+                val data = d.data ?: return@mapNotNull null
+                CrashReport(
+                    id = d.id,
+                    uid = data["uid"] as? String ?: "",
+                    name = data["name"] as? String ?: "Family",
+                    device = data["device"] as? String ?: "",
+                    android = data["android"] as? String ?: "",
+                    appVersion = data["appVersion"] as? String ?: "",
+                    trace = data["trace"] as? String ?: "",
+                    at = (data["at"] as? Number)?.toLong() ?: 0L
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Deletes crash reports older than 30 days. Best-effort, family-scale. */
+    private suspend fun pruneCrashReports() {
+        runCatching {
+            val cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+            val snap = crashReportsCol()
+                .orderBy("at", com.google.firebase.firestore.Query.Direction.ASCENDING)
+                .limit(20).get().await()
+            snap.documents.forEach { d ->
+                val at = (d.get("at") as? Number)?.toLong() ?: 0L
+                if (at < cutoff) runCatching { d.reference.delete().await() }
+            }
+        }
     }
 
     private fun driveNotificationText(data: Map<String, Any?>): Pair<String, String>? {
