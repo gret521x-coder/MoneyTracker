@@ -345,10 +345,11 @@ private fun circlePinBitmap(context: Context, bmp: Bitmap): Bitmap {
 private fun badgeLabel(activity: String, kmh: Int, fresh: Boolean): String {
     val speed = if (kmh >= 0) " $kmh km/h" else ""
     return when (activity) {
-        "driving" -> "\uD83D\uDE97$speed"
+        // PH traffic: driving under 8 km/h is a turtle crawl, not a cruise.
+        // ("cycling" survives only in old cloud docs — same treatment.)
+        "driving", "cycling" -> if (kmh in 0..7) "\uD83D\uDC22$speed" else "\uD83D\uDE97$speed"
         "walking" -> "\uD83D\uDEB6$speed"
         "running" -> "\uD83C\uDFC3$speed"
-        "cycling" -> "\uD83D\uDEB4$speed"
         "still" -> "\uD83E\uDDCD Still"
         // Unknown activity: infer from GPS speed (fast = driving, slow = walking).
         else -> when {
@@ -1263,7 +1264,7 @@ internal fun activityEmoji(activity: String): String = when (activity) {
     "driving" -> "🚗 "
     "walking" -> "🚶 "
     "running" -> "🏃 "
-    "cycling" -> "🚴 "
+    "cycling" -> "🚗 "
     "still" -> "🧍 "
     else -> ""
 }
@@ -1272,7 +1273,7 @@ internal fun activityLabel(activity: String): String = when (activity) {
     "driving" -> "Driving"
     "walking" -> "Walking"
     "running" -> "Running"
-    "cycling" -> "Cycling"
+    "cycling" -> "Driving"
     "still" -> "Still"
     else -> "Moving"
 }
