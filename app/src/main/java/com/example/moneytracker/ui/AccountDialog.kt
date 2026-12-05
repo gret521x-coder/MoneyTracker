@@ -1,3 +1,5 @@
+// Copyright (c) 2026 gret521x-coder. All rights reserved.
+// Proprietary — see LICENSE at the repository root.
 package com.example.moneytracker.ui
 
 import android.content.ClipData
@@ -64,6 +66,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.ai.clearApiKey
 import com.example.moneytracker.ai.getApiKey
 import com.example.moneytracker.ai.getModel
@@ -524,6 +527,12 @@ fun AccountDialog(
                     Spacer(Modifier.height(12.dp))
                     Text(message!!, color = MaterialTheme.colorScheme.primary)
                 }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "© 2026 gret521x-coder · v${BuildConfig.VERSION_NAME} · All rights reserved",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         confirmButton = {
