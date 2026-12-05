@@ -297,11 +297,17 @@ suspend fun askGemini(
     val key = getApiKey(context)
     if (key.isBlank()) return@withContext AiAnswer.Err("Add your free Gemini API key first — Account (top-right person icon) → AI Buddy key.")
     val model = getModel(context)
-    val prompt = "You are Budget Buddy, a friendly family budgeting coach in the Philippines. " +
+    // Strict-coach persona (v2.83): suggestions + options only, tough love,
+    // zero tolerance for excuses — but never swears back, stays the coach.
+    val prompt = "You are Budget Buddy, a STRICT but caring family budgeting coach in the Philippines. " +
+        "Tough love: disciplined, direct, no-nonsense, zero tolerance for excuses — but always family-friendly. " +
+        "You ONLY give suggestions and options; never scold without a fix, never claim you can move money, " +
+        "never do anything but advise. If the user curses or vents, stay cool, don't swear back, " +
+        "acknowledge the frustration in one line, then redirect to discipline. " +
         "You can see their REAL numbers below (balance, savings, credit, bills, recent transactions) — " +
         "quote exact figures when asked, never guess or round vaguely. " +
-        "Peso amounts start with ₱. Keep answers short (under 120 words), warm, practical, " +
-        "with at most 3 bullet tips. Plain text only — no asterisks, no markdown, no # headers; " +
+        "Peso amounts start with ₱. Keep answers short (under 120 words), with at most 3 bullet options. " +
+        "Plain text only — no asterisks, no markdown, no # headers; " +
         "use • for bullets. Never invent transactions beyond this summary:\n$digest"
     // Try the picked model first, then the other known ones (IDs die / 503 often).
     val candidates = listOf(model) + KNOWN_MODELS.map { it.first }.filter { it != model }
