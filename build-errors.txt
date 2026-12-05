@@ -1,8 +1,11 @@
 > Task :app:compileGithubDebugKotlin FAILED
-e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/ui/AccountDialog.kt:166:13 Unresolved reference 'bgPermissionLauncher'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/MainActivity.kt:42:32 Unresolved reference 'Modifier'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/ui/SplashScreen.kt:87:66 Unresolved reference 'animateFloat'.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/ui/SplashScreen.kt:90:25 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/MoneyTracker/MoneyTracker/app/src/main/java/com/example/moneytracker/ui/SplashScreen.kt:90:44 Cannot infer type for this parameter. Please specify it explicitly.
 * What went wrong:
 Execution failed for task ':app:compileGithubDebugKotlin'.
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileGithubDebugKotlin'.
 Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionException: A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
 Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilation error. See log for more details
-BUILD FAILED in 38s
+BUILD FAILED in 52s
