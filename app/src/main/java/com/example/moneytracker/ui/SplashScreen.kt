@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,7 +63,7 @@ const val SPLASH_SLOGAN = "Your family's map and money, simplified."
 @Composable
 fun AnimatedSplash(onFinished: () -> Unit) {
     LaunchedEffect(Unit) {
-        delay(2800)
+        delay(2200)
         onFinished()
     }
     var started by remember { mutableStateOf(false) }
@@ -135,10 +134,11 @@ fun AnimatedSplash(onFinished: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 8.dp)
             ) {
                 SPLASH_SLOGAN.split(" ").forEachIndexed { i, word ->
+                    // Fade-only: slide/size animation would reflow FlowRow and
+                    // make later words jump as earlier ones pop in.
                     AnimatedVisibility(
                         visible = started,
-                        enter = fadeIn(tween(350, delayMillis = 800 + i * 130)) +
-                            slideInVertically(tween(350, delayMillis = 800 + i * 130)) { it },
+                        enter = fadeIn(tween(350, delayMillis = 800 + i * 130)),
                     ) {
                         Text(
                             word,
