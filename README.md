@@ -2,7 +2,9 @@
 
 <img src="store-assets/icon-512.png" width="120" alt="Family icon" />
 
-# Family <sub>Created by Kevin D.L.</sub>
+# Family
+
+<sub>Created by Kevin D.L.</sub>
 
 ### Your family's map and money, simplified.
 
