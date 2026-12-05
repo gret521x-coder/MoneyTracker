@@ -1516,12 +1516,28 @@ private fun CategoryDonut(
                         maxLines = 1
                     )
                     Spacer(Modifier.height(2.dp))
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = if (over) MaterialTheme.colorScheme.error else color,
-                        trackColor = color.copy(alpha = 0.2f)
-                    )
+                    // Trackless bar (v2.81): length IS the share — the
+                    // unfilled part shows nothing, so rows stop looking
+                    // full. 3.5% floor keeps dust slices visible as a nub.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress.coerceAtLeast(0.035f))
+                                .height(6.dp)
+                                .background(
+                                    color = if (over) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        color
+                                    },
+                                    shape = RoundedCornerShape(3.dp)
+                                )
+                        )
+                    }
                 }
             }
         }

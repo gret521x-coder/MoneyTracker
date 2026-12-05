@@ -183,17 +183,17 @@ fun computeInsights(
         }
     }
 
-    // Savings pace (current month only).
+    // Over-income alert only (v2.81): the pace projection is gone —
+    // early-month math ("-₱62k at this pace!") was noise, not signal.
     if (viewingCurrent && state.income > 0) {
         val saved = state.income - state.expenses
-        val day = today.dayOfMonth.coerceAtLeast(1)
-        val projected = state.income - state.expenses * state.month.lengthOfMonth() / day
-        out += Insight(
-            if (saved >= 0) "🐷" else "🕳️",
-            if (saved >= 0) "Saved ${money(saved)} so far" else "Spending past income",
-            if (saved >= 0) "At this pace you'll end the month around ${money(projected)}."
-            else "Expenses are ${money(-saved)} over income. The chat below can help trim."
-        )
+        if (saved < 0) {
+            out += Insight(
+                "🕳️",
+                "Spending past income",
+                "Expenses are ${money(-saved)} over income. The chat below can help trim."
+            )
+        }
     }
     return out.take(6)
 }
