@@ -132,6 +132,9 @@ fun notifFeed(updateError: String?, seenTick: Int): Pair<List<NotifItem>, Int> {
     val crashAt = remember(seenTick) { crashFileAt(context) }
     val items = remember(sos, alarm, checkins, drives, arrivals, crashes, crash, updateError) {
         buildList {
+            // Own movement never lights your own bell (v2.76) — others still
+            // see it. Own crashes stay: those matter to you too.
+            val me = FamilySync.myUid()
             sos?.let { s ->
                 val batt = if (s.battery >= 0) " · 🔋${s.battery}%" else ""
                 add(NotifItem("🆘", "SOS from ${s.name.ifBlank { "family" }}", "Active now$batt", s.at, urgent = true))
@@ -140,9 +143,9 @@ fun notifFeed(updateError: String?, seenTick: Int): Pair<List<NotifItem>, Int> {
                 add(NotifItem("⏰", "Wake-up blast incoming", "From ${a.fromName.ifBlank { "family" }}", a.at, urgent = true))
             }
             crashes.forEach { add(crashLine(it)) }
-            drives.forEach { add(driveLine(it)) }
-            arrivals.forEach { add(arrivalLine(it)) }
-            checkins.sortedByDescending { it.at }.take(5).forEach { c ->
+            drives.filter { it.uid != me }.forEach { add(driveLine(it)) }
+            arrivals.filter { it.uid != me }.forEach { add(arrivalLine(it)) }
+            checkins.filter { it.uid != me }.sortedByDescending { it.at }.take(5).forEach { c ->
                 add(NotifItem("💬", c.name.ifBlank { "Family" }, c.text.take(140), c.at))
             }
             if (crash != null) {
