@@ -121,13 +121,19 @@ class LocationShareService : Service() {
                 val loc = fixes.last()
                 // Speed-is-truth: GPS speed overrides AR (AR lags 30-90 s on
                 // transitions and often reports confident "still" mid-drive).
-                // Only AR's human-power claims (bike/run) survive fast GPS.
+                // Bands (v2.75): 8+ driving, 1-5 walking, 5-8 defers to AR
+                // (jog/cycle/run territory — only AR knows the difference).
+                // Vetoes: fresh bike/run claims veto driving; a fresh
+                // confident still vetoes walking (couch GPS drift must not
+                // relabel a stationary phone) — but never vetoes driving.
+                val kmh = speed * 3.6f
                 val inferred: String? = when {
                     speed < 0 -> null
-                    speed * 3.6f >= 8 ->
+                    kmh >= 8 ->
                         if (FamilySync.arClaimsHumanPower()) null else "driving"
-                    speed * 3.6f >= 3 ->
-                        if (FamilySync.arClaimsHumanPower()) null else "walking"
+                    kmh >= 1 && kmh <= 5 ->
+                        if (FamilySync.arClaimsHumanPower() || FamilySync.arClaimsStill()) null
+                        else "walking"
                     FamilySync.isActivitySilent() -> "still"
                     else -> null
                 }
