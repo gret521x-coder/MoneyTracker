@@ -2,10 +2,13 @@
 // Proprietary — see LICENSE at the repository root.
 package com.example.moneytracker.ui
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -94,8 +97,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -203,6 +208,17 @@ fun MoneyTrackerApp(
     val loanable by FamilySync.loanable.collectAsState()
     val loaned by FamilySync.loaned.collectAsState()
     val opening by FamilySync.opening.collectAsState()
+    // Gallery profile photo (v2.82): my synced member shot — never Google.
+    // Square 128px at save time, so plain Fit inside a circle crop is exact.
+    val memberPhotos by FamilySync.photos.collectAsState()
+    val myPhotoBmp = remember(memberPhotos) {
+        runCatching {
+            val uid = FamilySync.myUid() ?: return@runCatching null
+            val b64 = memberPhotos[uid] ?: return@runCatching null
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    }
     var showPaydayDialog by remember { mutableStateOf(false) }
     var paydayTick by remember { mutableIntStateOf(0) }
     var showAccountDialog by remember { mutableStateOf(false) }
@@ -412,7 +428,19 @@ fun MoneyTrackerApp(
                         }
                     }
                     IconButton(onClick = { showAccountDialog = true }) {
-                        Icon(Icons.Filled.AccountCircle, contentDescription = "Account & family")
+                        // Photo-first account button (v2.82): gallery shot
+                        // when set, generic silhouette until then.
+                        if (myPhotoBmp != null) {
+                            Image(
+                                myPhotoBmp.asImageBitmap(),
+                                contentDescription = "Account & family",
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Icon(Icons.Filled.AccountCircle, contentDescription = "Account & family")
+                        }
                     }
                     // 🔔 Family + errors only — money never appears here.
                     IconButton(onClick = { showNotif = true }) {
@@ -952,21 +980,33 @@ private fun Dashboard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            CircleShape
-                        )
-                ) {
-                    Text(
-                        mine.trim().firstOrNull()?.uppercase() ?: "•",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                // Photo-first greeting avatar (v2.82): the letter K shows
+                // only until a gallery photo is set in the account dialog.
+                if (myPhotoBmp != null) {
+                    Image(
+                        myPhotoBmp.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
                     )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                CircleShape
+                            )
+                    ) {
+                        Text(
+                            mine.trim().firstOrNull()?.uppercase() ?: "•",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
             }
         }
@@ -1445,10 +1485,12 @@ private fun CategoryDonut(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        // Roomier donut (v2.82): 140dp ring, legend pushed right —
+        // trackless bars are short now so they don't need the width.
+        horizontalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(120.dp)) {
+            Canvas(modifier = Modifier.size(140.dp)) {
                 var start = -90f
                 slices.forEach { (_, amount, color) ->
                     val sweep = amount.toFloat() / total.toFloat() * 360f
