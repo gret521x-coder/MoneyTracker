@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.moneytracker.ui.AuthGate
 import com.example.moneytracker.ui.MoneyTrackerApp
@@ -37,7 +38,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             var themeMode by remember { mutableStateOf(loadThemeMode(this@MainActivity)) }
             var appTheme by remember { mutableStateOf(loadAppTheme(this@MainActivity)) }
-            var showSplash by remember { mutableStateOf(true) }
+            // Saveable: rotation mid-splash must not replay the brand moment.
+            var showSplash by rememberSaveable { mutableStateOf(true) }
             MoneyTrackerTheme(mode = themeMode, theme = appTheme) {
                 val session: SessionViewModel = viewModel()
                 Box(modifier = Modifier.fillMaxSize()) {
