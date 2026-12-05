@@ -1,116 +1,99 @@
-# MoneyTracker
+<div align="center">
 
-Family (package `com.example.moneytracker`) is an Android app for families:
-shared money tracking in Philippine pesos plus live member location sharing.
-Amounts are stored as centavos (`Long`) in a Room database (`money_tracker.db`)
-so existing data from the uploaded `MoneyTracker-debug.apk` remains compatible.
+<img src="store-assets/icon-512.png" width="120" alt="Family icon" />
 
-## What was recovered from the APK
+# Family
 
-The repository originally contained only the compiled `MoneyTracker-debug.apk`. The editable Android project in this branch was reconstructed from that APK while preserving:
+### Your family's map and money, simplified.
 
-- Application ID: `com.example.moneytracker`
-- Launcher activity: `com.example.moneytracker.MainActivity`
-- Database name: `money_tracker.db`
-- Tables: `transactions` and `budgets`
-- Categories: Food, Transport, Bills, Shopping, Salary, Other
-- Transaction types: `INCOME` and `EXPENSE`
-- Main screens: Overview dashboard, Transactions history, add/edit transaction dialog, and monthly budget dialog
+One private app for the whole household: a **shared peso wallet** 💰 and a
+**live family map** 🗺️ — with traffic, trips, safety alerts, wake-up alarms,
+and an AI budget buddy.
 
-## Self-update from GitHub Releases
+![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![License](https://img.shields.io/badge/license-proprietary-blue)
+![Offline first](https://img.shields.io/badge/offline-first-orange)
+![No ads](https://img.shields.io/badge/ads-none-success)
 
-The app now checks GitHub Releases for this repository on launch and from the update button in the top app bar:
+</div>
 
-1. It calls `https://api.github.com/repos/gret521x-coder/MoneyTracker/releases/latest`.
-2. It compares the release tag (for example `v1.2`) with the installed `versionName`.
-3. If a newer release exists and contains an `.apk` asset, the app shows an update dialog with the release notes.
-4. Tapping **Download** saves the APK to the app cache, then **Install** opens Android's installer through `FileProvider`.
+---
 
-To publish an update (fully automatic):
+## About
 
-1. Bump `versionCode` and `versionName` in `app/build.gradle.kts` and merge to `main`.
-2. Tag it: `git tag v1.3 main && git push origin v1.3` (or just ask your agent to do it).
-3. The **Release APK** workflow builds the signed release APK and attaches it to the GitHub Release.
-4. Phones on older versions pop up **Update available** on next launch (or via the update button).
+Family is a private family app: everyone signs in, joins one family code,
+and shares a single wallet plus live location. It works fully offline and
+syncs when you're back online. No ads, no trackers, no strangers — your
+family's data is locked behind membership-enforced rules that only your
+family can read.
 
-Android may ask the user to allow installs from this app the first time an update is installed.
+![Family store graphic](store-assets/feature-1024x500.png)
 
-## Build
+## 💰 What you can do with money
 
-### No Android Studio? Use GitHub Actions
+- **Share one wallet** — log coffee on your phone, watch it appear on hers in seconds
+- **Track income & expenses** in pesos, with categories, notes, and per-person tags
+- **See where it goes** — donut breakdown, monthly dashboard, searchable history
+- **Set budgets** — monthly limit plus per-category caps with over-budget warnings
+- **Count down to payday** — cutoff-based pacing ("₱X/day max until payday")
+- **Keep envelopes** — separate Savings pot and a revolving credit line (available vs borrowed)
+- **Pay the bills** — incl. prepaid Kload top-ups with real GCash/Maya fee schedules
+- **Automate the boring parts** — salary and recurring bills post themselves
+- **Never lose anything** — undo deletes, JSON export/import backups, offline-first
 
-This repo includes `.github/workflows/build-apk.yml`. After pushing this branch, open the repo on GitHub:
+## 🗺️ What you can do on the map
 
-1. Go to **Actions** → **Build APK**.
-2. Click **Run workflow** (or wait for the automatic run triggered by the push).
-3. When it finishes, open the run and download the **MoneyTracker-debug-apk** artifact.
-4. Install the APK on your phone.
+- **See everyone live** — pins with photo, activity emoji, and speed (🚗 42 km/h)
+- **Know driving vs walking in seconds** — fast activity detection, 360-style
+- **Replay the day** — automatic trip recording with routes, distance, and top speed
+- **Get arrival alerts** — "Mama arrived at Home" / "Papa left Work", with Home & Work tags
+- **Beat the traffic** — live TomTom route with jam colors + ETA to Home/Work or any tapped member
+- **Stay safe** — overspeed pings, low-battery alerts, check-ins, and an 🆘 SOS button with live location
+- **Go off-grid** — free offline-capable maps, no Google account or key needed
 
-GitHub Actions installs JDK 17, Android SDK 35, and Gradle 8.9 for you, so you do not need Android Studio just to get an APK.
+## ⏰ Wake-ups & safety nets
 
-### With Android Studio
+- **Blast a wake-up alarm** to any member's phone — siren, beeps, or baby sounds, with a math challenge to dismiss
+- **Force mode** for heavy sleepers, and a dedicated **Eater of Dreams** waker-tablet mode
+- **Notification bell** 🔔 — one feed for drives, arrivals, SOS, check-ins, and app errors (money stays out of it)
 
-Open this folder in Android Studio and run the `app` configuration. Android Studio will create the Gradle wrapper on first sync if needed. The generated debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+## 🤖 AI Buddy
 
-## Family sync (v1.2+)
+- **Chat about your real numbers** — balance, savings, credit, bills, recent transactions (your own free Gemini key, stored on-device only)
+- **Offline smart insights** — budget burn-down, payday pacing, top categories, month-over-month movers, savings rate
+- **Rescue plans** — over budget? Ask for a way back that fits your actual spending
 
-v1.2 adds family mode: both phones sign in with Google, join one family code
-(`XXXX-XXXX`), and share a single wallet with real-time sync. It works offline
-too — changes sync when you're back online. Last-write-wins by timestamp.
+## ✨ App perks
 
-Until Firebase is configured, the app runs in **offline mode** (everything
-works, just no sync). To turn sync on:
+- **Self-updating** — new versions download and install from inside the app
+- **6 themes × Light / Dark / AMOLED** — Plum, Ocean, Sunset, Forest, Rose, Gold
+- **Animated launch** — springy emblem + *"Your family's map and money, simplified."*
+- **Private by architecture** — membership-checked cloud rules, on-device API keys, zero ad SDKs
 
-### One-time Firebase setup (~5 minutes)
+## Requirements
 
-1. Open [console.firebase.google.com](https://console.firebase.google.com),
-   click **Add project**, name it `MoneyTracker`, continue (Analytics off is
-   fine), wait for it to finish.
-2. In the Firebase console left menu: **Build → Authentication → Get started**,
-   enable the **Google** provider, save. (Do this BEFORE downloading the
-   config file, otherwise Google login won't be included.)
-3. On the project home click the **Android icon** (Add an Android app):
-   - Package name: `com.example.moneytracker`
-   - Nickname: `MoneyTracker`
-   - SHA-1: `18:35:E2:8C:9F:6A:14:4C:05:88:19:B7:B7:66:87:0C:7B:E0:34:E6`
-   - Click **Register app**, then **Download google-services.json**.
-   - If you already downloaded it before enabling Google, re-download it:
-     project **Settings (gear) → Your apps → google-services.json**.
-4. Replace `app/google-services.json` in this repo with the downloaded file,
-   then rebuild (push, or run the **Build APK** workflow).
-5. Left menu: **Build → Firestore Database → Create database** → pick the
-   closest location (`asia-southeast1` for PH) → **Start in production mode**.
-6. In Firestore, open the **Rules** tab, paste the contents of
-   `firestore.rules` from this repo, click **Publish**.
+- Android 8.0 (Oreo) or newer
+- Google sign-in + a family code for sync (or use it fully offline solo)
+- Optional free keys for extras: Gemini (AI chat), TomTom (live traffic) — both paste into Account, both stay on your phone
 
-Then install the rebuilt APK on both phones: sign in with Google, tap
-**Create family** on one phone, and **Join family** with the code on the
-other. The phone that creates the family uploads its current data as the
-shared starting wallet.
+## Privacy in one paragraph
 
-### Signing key
+Your locations, trips, and money sync through your own Firebase project under
+rules that only accept your signed-in family members. API keys live in your
+phone's private storage, never in the cloud. There are no ads, no analytics
+SDKs, and no third party that can read your family. Full policy: [`docs/privacy.md`](docs/privacy.md).
 
-All builds use the permanent family key in `app/moneytracker.p12`, so updates
-always install over each other and Google Sign-In keeps working. Its SHA-1 is
-listed above (also needed in step 2).
+<details>
+<summary><b>For developers</b> (build, stack, setup)</summary>
 
-> One-time pain: v1.0/v1.1 were signed with throwaway debug keys, so v1.2
-> needs a fresh install (uninstall old, install new). Export a backup first if
-> needed — v1.2+ has Export/Import in the account dialog, and from now on the
-> key never changes again.
+<br />
 
-Known MVP limits: edits/deletes of the *same* transaction on both phones
-while *both* are offline resolve by last-write-wins; a delete made offline
-may briefly reappear until you're back online — just delete again.
+- **Stack:** Kotlin, Jetpack Compose (Material 3), Room, Coroutines, Firebase Auth + Firestore, osmdroid maps, TomTom + Gemini REST APIs
+- **Build without Android Studio:** push a branch → the **Build APK** workflow produces a signed APK artifact. Tagged `main` builds ship through the **Release APK** workflow to GitHub Releases, which the in-app updater reads.
+- **First-time Firebase setup:** create a project, enable Google auth, register the app package, download `google-services.json` into `app/` (gitignored — CI injects it from secrets), create a Firestore database, and publish [`firestore.rules`](firestore.rules).
+- **Layout:** `app/src/main/java/com/example/moneytracker/` — `ui/` (Compose screens), `sync/` (family cloud engine), `tracking/` (location/activity/trips/alarms), `traffic/` (TomTom), `ai/` (Buddy + insights), `money/` (payday/recurring), `data/` (Room), `update/` (self-updater).
 
-## Project layout
-
-- `app/src/main/java/com/example/moneytracker/data` — Room entities, DAO, database, and repository
-- `app/src/main/java/com/example/moneytracker/ui` — Compose UI, `MoneyViewModel`, auth/family screens
-- `app/src/main/java/com/example/moneytracker/sync` — Firebase family sync engine
-- `app/src/main/java/com/example/moneytracker/update` — GitHub release update checker/downloader
-- `firestore.rules` — Firestore security rules to paste in the Firebase console
-- `MoneyTracker-debug.apk` — original uploaded APK kept for reference and data-compatibility checks
+</details>
 
 ## License
 
