@@ -107,6 +107,15 @@ data class DriveEvent(
     val kmh: Int = 0
 )
 
+data class ArrivalEvent(
+    val id: String = "",
+    val uid: String = "",
+    val name: String = "Family",
+    val place: String = "",
+    val kind: String = "arrived",
+    val at: Long = 0L
+)
+
 data class SosAlert(
     val id: String = "",
     val uid: String = "",
@@ -1604,6 +1613,27 @@ object FamilySync {
                     durationS = (data["durationS"] as? Number)?.toLong() ?: 0L,
                     maxKmh = (data["maxKmh"] as? Number)?.toInt() ?: 0,
                     kmh = (data["kmh"] as? Number)?.toInt() ?: 0
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Recent place arrivals/departures for the in-app notification bell. */
+    suspend fun getArrivals(limit: Int = 20): List<ArrivalEvent> {
+        if (!configured || _familyId.value == null) return emptyList()
+        return runCatching {
+            val snap = arrivalsCol()
+                .orderBy("at", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(limit.toLong()).get().await()
+            snap.documents.mapNotNull { d ->
+                val data = d.data ?: return@mapNotNull null
+                ArrivalEvent(
+                    id = d.id,
+                    uid = data["uid"] as? String ?: "",
+                    name = data["name"] as? String ?: "Family",
+                    place = data["place"] as? String ?: "",
+                    kind = data["kind"] as? String ?: "arrived",
+                    at = (data["at"] as? Number)?.toLong() ?: 0L
                 )
             }
         }.getOrDefault(emptyList())
