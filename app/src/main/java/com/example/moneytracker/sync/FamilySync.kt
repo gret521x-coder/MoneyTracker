@@ -654,11 +654,24 @@ object FamilySync {
     fun arClaimsHumanPower(): Boolean =
         !isActivitySilent() && lastArLabel in setOf("cycling", "running")
 
+    /**
+     * True when AR recently + confidently said still (poll stills pass a
+     * 50 gate before they're noted). Vetoes the 1–5 km/h walking override:
+     * couch GPS drift must not relabel a stationary phone as walking.
+     */
+    fun arClaimsStill(): Boolean =
+        !isActivitySilent() && lastArLabel == "still"
+
     private val _moving = MutableStateFlow(false)
     val moving: StateFlow<Boolean> = _moving.asStateFlow()
 
     /** Consecutive same-state votes; debounced flips need 2. */
     @Volatile private var movingVotes = 0
+
+    /** Minimum LIVE time before a downgrade to ECO is honored (v2.75). */
+    private const val LIVE_MIN_MS = 60_000L
+
+    @Volatile private var lastLiveAt = 0L
 
     /**
      * Called when motion state changes; switches the tracking profile.
@@ -667,15 +680,23 @@ object FamilySync {
      * re-registers the Fused client and stalls fixes for seconds).
      * Pass immediate = true for high-signal evidence (GPS speed, trip
      * state, transition events) that must flip the profile NOW.
+     *
+     * Hysteresis (v2.75): UPGRADES to LIVE are always instant (drive
+     * detection must be fast), but DOWNGRADES to ECO wait 60 s of LIVE
+     * first. AR transitions flap STILL↔FOOT when the phone is handled at
+     * home — without this, every flap restarts GPS (blinking 📍 icon,
+     * stalled pins, drained battery).
      */
     fun setMoving(context: Context, moving: Boolean, immediate: Boolean = false) {
         if (_moving.value == moving) {
             movingVotes = 0
             return
         }
+        if (!moving && SystemClock.elapsedRealtime() - lastLiveAt < LIVE_MIN_MS) return
         if (!immediate && ++movingVotes < 2) return
         movingVotes = 0
         _moving.value = moving
+        if (moving) lastLiveAt = SystemClock.elapsedRealtime()
         if (_sharingEnabled.value) {
             LocationShareService.applyProfile(context.applicationContext, moving)
         }
