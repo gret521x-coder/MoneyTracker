@@ -99,5 +99,5 @@ SDKs, and no third party that can read your family. Full policy: [`docs/privacy.
 
 ## License
 
-Copyright © 2026 gret521x-coder. All rights reserved.
+Copyright © 2026 Kevin D.L. All rights reserved.
 Proprietary — see [LICENSE](LICENSE). Family and known people use only unless permitted in writing.

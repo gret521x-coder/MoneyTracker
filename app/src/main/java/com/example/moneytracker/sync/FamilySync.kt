@@ -1,4 +1,4 @@
-// Copyright (c) 2026 gret521x-coder. All rights reserved.
+// Copyright (c) 2026 Kevin D.L. All rights reserved.
 // Proprietary — see LICENSE at the repository root.
 package com.example.moneytracker.sync
 

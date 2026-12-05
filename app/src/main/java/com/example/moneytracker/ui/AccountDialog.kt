@@ -1,4 +1,4 @@
-// Copyright (c) 2026 gret521x-coder. All rights reserved.
+// Copyright (c) 2026 Kevin D.L. All rights reserved.
 // Proprietary — see LICENSE at the repository root.
 package com.example.moneytracker.ui
 
@@ -568,7 +568,7 @@ fun AccountDialog(
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "© 2026 gret521x-coder · v${BuildConfig.VERSION_NAME} · All rights reserved",
+                    "© 2026 Kevin D.L. · v${BuildConfig.VERSION_NAME} · All rights reserved",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
