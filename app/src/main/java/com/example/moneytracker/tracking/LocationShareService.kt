@@ -167,6 +167,9 @@ class LocationShareService : Service() {
     /** Consecutive outside readings per place — exits need 2 to fire. */
     private val exitVotes = mutableMapOf<String, Int>()
 
+    /** Consecutive inside readings per place — entries need 2 to fire (v2.76). */
+    private val enterVotes = mutableMapOf<String, Int>()
+
     /** Publisher-side geofence: arriving at a saved place alerts the family. */
     private fun checkArrivals(lat: Double, lng: Double) {
         if (placesCache.isEmpty()) return
@@ -182,7 +185,24 @@ class LocationShareService : Service() {
             d <= (placesCache.find { it.id == id }?.radius ?: 0)
         }.keys
         rawInside.forEach { exitVotes.remove(it) }
-        val confirmed = rawInside.toMutableSet()
+        // Enter debounce (v2.76): mirror of exits — a single inside blip
+        // (edge drift) must not fire "arrived". Inside = silent, always.
+        val confirmed = rawInside.filter { id ->
+            if (id in insideNow) {
+                enterVotes.remove(id)
+                true
+            } else {
+                val votes = (enterVotes[id] ?: 0) + 1
+                if (votes >= 2) {
+                    enterVotes.remove(id)
+                    true
+                } else {
+                    enterVotes[id] = votes
+                    false
+                }
+            }
+        }.toMutableSet()
+        (distById.keys - rawInside).forEach { enterVotes.remove(it) }
         for (id in insideNow - rawInside) {
             val place = placesCache.find { it.id == id }
             val dist = distById[id] ?: Double.MAX_VALUE

@@ -374,6 +374,9 @@ object FamilySync {
         if (!configured) null else Firebase.auth.currentUser?.uid
     }.getOrNull()
 
+    /** This device's uid (null offline) — the bell uses it to hide own events. */
+    fun myUid(): String? = currentUid()
+
     private fun familyDoc() = Firebase.firestore.collection("families")
         .document(_familyId.value!!)
 
