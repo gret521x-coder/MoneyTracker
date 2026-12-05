@@ -29,6 +29,19 @@ object CrashLog {
         }
     }
 
+    /**
+     * Records an ANR (main-thread stall) found by [AnrWatchdog]. Same file
+     * shape as a crash so Account, the bell, and the crash inbox all work
+     * unchanged — line 2 starts with "ANR" so readers can tell them apart.
+     */
+    fun recordAnr(context: Context, stack: String) {
+        runCatching {
+            File(context.filesDir, NAME).writeText(
+                "${Date()}\nANR: main thread stalled 5s+\n" + stack.take(MAX_CHARS)
+            )
+        }
+    }
+
     fun read(context: Context): String? {
         val f = File(context.filesDir, NAME)
         return if (f.exists()) runCatching { f.readText() }.getOrNull() else null

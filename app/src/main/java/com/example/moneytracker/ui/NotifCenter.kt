@@ -94,7 +94,9 @@ private fun crashLine(r: CrashReport): NotifItem {
     val meta = "$who · v${r.appVersion.ifBlank { "?" }} · Android ${r.android.ifBlank { "?" }}"
     val exc = r.trace.lines().getOrNull(1)?.take(120)?.takeIf { it.isNotBlank() }
     val sub = listOf(meta, exc).filterNotNull().joinToString(" · ")
-    return NotifItem("🔴", "$device crashed", sub, r.at, urgent = true)
+    val isAnr = r.trace.lines().getOrNull(1)?.startsWith("ANR") == true
+    val verb = if (isAnr) "froze" else "crashed"
+    return NotifItem("🔴", "$device $verb", sub, r.at, urgent = true)
 }
 
 private fun arrivalLine(ev: ArrivalEvent): NotifItem {

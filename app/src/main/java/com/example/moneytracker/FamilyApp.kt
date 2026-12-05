@@ -14,5 +14,8 @@ class FamilyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        // ANR watchdog: freezes throw nothing, so watch the main looper
+        // and dump its stack when it stalls (feeds the same inbox).
+        AnrWatchdog.start(this)
     }
 }
