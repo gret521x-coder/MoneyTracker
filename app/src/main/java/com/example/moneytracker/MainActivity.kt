@@ -81,10 +81,10 @@ class MainActivity : ComponentActivity() {
     }
 
     // System share-sheet (v2.84): stash shared text/image for AI Buddy.
+    @Suppress("DEPRECATION") // getParcelableExtra(String) works on all API levels.
     private fun handleShareIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
+        if (intent == null || intent.action != Intent.ACTION_SEND) return
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(4000)
-        @Suppress("DEPRECATION")
         val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
         if (text.isNullOrBlank() && stream == null) return
         SharedInbox.offer(text, stream?.toString())
