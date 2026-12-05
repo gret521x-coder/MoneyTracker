@@ -20,9 +20,12 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
+// Order matters: Food, Baon, Transport lead (v2.84), then the rest.
 val categories: List<String> = listOf(
     "Food",
+    "Baon",
     "Transport",
+    "Groceries",
     "Bills",
     "Shopping",
     "Health",

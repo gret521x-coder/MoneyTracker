@@ -288,6 +288,62 @@ sealed interface AiAnswer {
 
 private data class PostResult(val ok: Boolean, val text: String, val retryOtherModel: Boolean)
 
+/** AI-parsed transaction candidate (v2.84): always confirmed in-app, never auto-saved. */
+data class TxDraft(
+    val type: String,
+    val amountCentavos: Long,
+    val category: String,
+    val note: String,
+    val daysAgo: Int
+)
+
+/** Strict JSON parse of a receipt/share/chat text (+ optional receipt photo) into a TxDraft. */
+suspend fun parseTransaction(
+    context: Context,
+    text: String?,
+    imageB64: String?,
+    validCategories: List<String>
+): TxDraft? = withContext(Dispatchers.IO) {
+    if (text.isNullOrBlank() && imageB64 == null) return@withContext null
+    val key = getApiKey(context)
+    if (key.isBlank()) return@withContext null
+    val model = getModel(context)
+    val catList = validCategories.joinToString(", ")
+    val system = "You extract ONE money transaction from the user's text and/or receipt photo. " +
+        "Reply with ONLY a single-line JSON object, no fences, no commentary: " +
+        "{\"type\":\"EXPENSE or INCOME\",\"amount\":123.45,\"category\":\"...\",\"note\":\"...\",\"daysAgo\":0}. " +
+        "Rules: amount is pesos as a plain number (no commas, no peso sign). " +
+        "category MUST be exactly one of: $catList. " +
+        "note is short: merchant + what (max 8 words), no emoji. " +
+        "daysAgo 0 = today (${LocalDate.now()}), 1 = yesterday, etc. " +
+        "If no clear transaction exists, reply exactly: NONE"
+    val candidates = listOf(model) + KNOWN_MODELS.map { it.first }.filter { it != model }
+    for (m in candidates) {
+        val r = postQuestion(m, key, system, emptyList(), text ?: "Read this receipt photo.", imageB64)
+        if (!r.ok) {
+            if (!r.retryOtherModel) break
+            continue
+        }
+        val clean = r.text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        if (clean.equals("NONE", ignoreCase = true)) return@withContext null
+        val draft = runCatching {
+            val o = JSONObject(clean.substring(clean.indexOf("{"), clean.lastIndexOf("}") + 1))
+            val amount = o.optDouble("amount", Double.NaN)
+            if (amount.isNaN() || amount <= 0) return@runCatching null
+            val cat = o.optString("category", "Other")
+            TxDraft(
+                type = if (o.optString("type", "EXPENSE").equals("INCOME", true)) "INCOME" else "EXPENSE",
+                amountCentavos = (amount * 100).toLong(),
+                category = if (cat in validCategories) cat else "Other",
+                note = o.optString("note", "").take(80),
+                daysAgo = o.optInt("daysAgo", 0).coerceIn(0, 365)
+            )
+        }.getOrNull() ?: continue
+        return@withContext draft
+    }
+    null
+}
+
 suspend fun askGemini(
     context: Context,
     digest: String,
@@ -326,7 +382,8 @@ private fun postQuestion(
     key: String,
     system: String,
     history: List<ChatMessage>,
-    question: String
+    question: String,
+    imageB64: String? = null
 ): PostResult {
     return try {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
@@ -347,10 +404,19 @@ private fun postQuestion(
                     .put("parts", JSONArray().put(JSONObject().put("text", m.text)))
             )
         }
+        val userParts = JSONArray().put(JSONObject().put("text", question))
+        if (imageB64 != null) {
+            userParts.put(
+                JSONObject().put(
+                    "inlineData",
+                    JSONObject().put("mimeType", "image/jpeg").put("data", imageB64)
+                )
+            )
+        }
         contents.put(
             JSONObject()
                 .put("role", "user")
-                .put("parts", JSONArray().put(JSONObject().put("text", question)))
+                .put("parts", userParts)
         )
         body.put("contents", contents)
         body.put("generationConfig", JSONObject().put("maxOutputTokens", 400).put("temperature", 0.7))

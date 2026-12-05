@@ -172,7 +172,9 @@ private fun categoryEmoji(category: String): String = when (category) {
 
 private fun categoryTint(category: String): Color = when (category) {
     "Food" -> Color(0xFFE8590C)
+    "Baon" -> Color(0xFF9C6B30)
     "Transport" -> Color(0xFF0CA678)
+    "Groceries" -> Color(0xFF66A80F)
     "Bills" -> Color(0xFFE03131)
     "Shopping" -> Color(0xFF7048E8)
     "Health" -> Color(0xFFE64980)
@@ -225,6 +227,11 @@ fun MoneyTrackerApp(
     var themeMenuExpanded by remember { mutableStateOf(false) }
     var showSosConfirm by remember { mutableStateOf(false) }
     var sosBusy by remember { mutableStateOf(false) }
+    // System share-sheet (v2.84): flip to AI Buddy when a share lands.
+    val sharedPending by SharedInbox.pending.collectAsState()
+    LaunchedEffect(sharedPending) {
+        if (sharedPending != null) selectedTab = 2
+    }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -236,6 +243,8 @@ fun MoneyTrackerApp(
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
+    // AI Buddy draft (v2.84): pre-filled entity awaiting one-tap Save.
+    var aiDraft by remember { mutableStateOf<TransactionEntity?>(null) }
     var showNotif by remember { mutableStateOf(false) }
     var notifTick by remember { mutableIntStateOf(0) }
     val (notifItems, notifUnread) = notifFeed(updateError, notifTick)
@@ -543,7 +552,7 @@ fun MoneyTrackerApp(
                         }
                     )
                 } else {
-                    AiScreen(state = state)
+                    AiScreen(state = state, onDraft = { aiDraft = it })
                 }
             }
         }
@@ -554,6 +563,18 @@ fun MoneyTrackerApp(
             showNotif = false
             notifTick++
         }
+    }
+
+    val draft = aiDraft
+    if (draft != null) {
+        TransactionDialog(
+            existing = draft,
+            onDismiss = { aiDraft = null },
+            onSave = {
+                viewModel.saveWithPots(it, null)
+                aiDraft = null
+            }
+        )
     }
 
     if (showTransactionDialog) {
@@ -1992,7 +2013,7 @@ private fun TransactionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Add transaction" else "Edit transaction") },
+        title = { Text(if (existing == null || existing.id == 0L) "Add transaction" else "Edit transaction") },
         text = {
             // Scrollable: chips + fields + buttons overflow small screens
             // and keyboard-up states without this.

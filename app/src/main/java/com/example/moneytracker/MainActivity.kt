@@ -2,6 +2,8 @@
 // Proprietary — see LICENSE at the repository root.
 package com.example.moneytracker
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,6 +25,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.moneytracker.ui.AuthGate
 import com.example.moneytracker.ui.MoneyTrackerApp
 import com.example.moneytracker.ui.SessionViewModel
+import com.example.moneytracker.ui.SharedInbox
 import com.example.moneytracker.ui.theme.MoneyTrackerTheme
 import com.example.moneytracker.ui.theme.loadAppTheme
 import com.example.moneytracker.ui.theme.loadThemeMode
@@ -32,6 +35,7 @@ import com.example.moneytracker.ui.theme.saveThemeMode
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleShareIntent(intent)
         // Crash recorder now installs app-wide in FamilyApp (covers
         // background processes too), so no per-activity install here.
         installSplashScreen()
@@ -69,5 +73,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    // System share-sheet (v2.84): stash shared text/image for AI Buddy.
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(4000)
+        @Suppress("DEPRECATION")
+        val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        if (text.isNullOrBlank() && stream == null) return
+        SharedInbox.offer(text, stream?.toString())
     }
 }

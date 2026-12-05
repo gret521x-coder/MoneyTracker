@@ -1,6 +1,17 @@
 // Copyright (c) 2026 Kevin D.L. All rights reserved.
 // Proprietary — see LICENSE at the repository root.
 package com.example.moneytracker.ui
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.moneytracker.ai.parseTransaction
+import com.example.moneytracker.data.TransactionEntity
+import java.io.ByteArrayOutputStream
+import java.time.LocalDate
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -177,7 +188,26 @@ private fun pickSuggestions(messages: List<ChatMessage>, count: Int, seed: Int):
  * Gemini chat below (needs your own free API key, stored on this phone only).
  */
 @Composable
-fun AiScreen(state: MoneyUiState) {
+private val MONEY_HINT = Regex("\\d")
+
+/** Downscale a receipt photo to a 1024px JPEG base64 for Gemini vision (v2.84). */
+private fun uriToReceiptB64(context: Context, uri: Uri): String? = runCatching {
+    val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        ?: return@runCatching null
+    val longest = maxOf(bmp.width, bmp.height).coerceAtLeast(1)
+    val scale = if (longest > 1024) 1024f / longest else 1f
+    val small = Bitmap.createScaledBitmap(
+        bmp,
+        (bmp.width * scale).toInt().coerceAtLeast(1),
+        (bmp.height * scale).toInt().coerceAtLeast(1),
+        true
+    )
+    val out = ByteArrayOutputStream()
+    small.compress(Bitmap.CompressFormat.JPEG, 80, out)
+    Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+}.getOrNull()
+
+fun AiScreen(state: MoneyUiState, onDraft: (TransactionEntity) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var keySaved by remember { mutableStateOf(getApiKey(context).isNotBlank()) }
@@ -194,28 +224,90 @@ fun AiScreen(state: MoneyUiState) {
     var shuffleSeed by remember { mutableStateOf(0) }
     val listState = rememberLazyListState()
 
+    var pendingImage by remember { mutableStateOf<Uri?>(null) }
+    val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) pendingImage = uri
+    }
+
+    fun ensureKey(): Boolean {
+        // Key may have been added via Account settings while this tab was open.
+        keySaved = getApiKey(context).isNotBlank()
+        if (!keySaved) showKeyDialog = true
+        return keySaved
+    }
+
     fun send(question: String) {
         val q = question.trim()
-        if (q.isEmpty() || thinking) return
-        if (!keySaved) {
-            // Key may have been added via Account settings while this tab was open.
-            keySaved = getApiKey(context).isNotBlank()
-            if (!keySaved) {
-                showKeyDialog = true
-                return
-            }
+        val img = pendingImage
+        if ((q.isEmpty() && img == null) || thinking) return
+        if (!ensureKey()) return
+        val shown = when {
+            img != null && q.isEmpty() -> "🖼 Receipt photo — add this"
+            img != null -> "🖼 $q"
+            else -> q
         }
-        messages += ChatMessage(true, q)
+        messages += ChatMessage(true, shown)
         input = ""
+        pendingImage = null
         thinking = true
         scope.launch {
+            // Parse-first when there's a photo or money-ish text (v2.84);
+            // anything unclear falls through to normal coach chat.
+            if (img != null || MONEY_HINT.containsMatchIn(q)) {
+                val draft = parseTransaction(context, q.ifBlank { null }, img?.let { uriToReceiptB64(context, it) }, categories)
+                if (draft != null) {
+                    onDraft(
+                        TransactionEntity(
+                            amountCentavos = draft.amountCentavos,
+                            type = draft.type,
+                            category = draft.category,
+                            epochDay = LocalDate.now().minusDays(draft.daysAgo.toLong()).toEpochDay(),
+                            note = draft.note
+                        )
+                    )
+                    messages += ChatMessage(false, "Drafted it — check the form and hit Save. ✏️")
+                    thinking = false
+                    return@launch
+                }
+            }
             val history = messages.dropLast(1).toList()
-            when (val ans = askGemini(context, buildDigest(state, payday, savings, loanable, loaned, bills), history, q)) {
+            when (val ans = askGemini(context, buildDigest(state, payday, savings, loanable, loaned, bills), history, q.ifBlank { "What do you see in this receipt?" })) {
                 is AiAnswer.Ok -> messages += ChatMessage(false, ans.text)
                 is AiAnswer.Err -> messages += ChatMessage(false, "⚠️ " + ans.text)
             }
             thinking = false
         }
+    }
+
+    // System share-sheet (v2.84): auto-handle text/receipts shared from other apps.
+    val sharedInbox by SharedInbox.pending.collectAsState()
+    LaunchedEffect(sharedInbox) {
+        val sh = sharedInbox ?: return@LaunchedEffect
+        SharedInbox.consume()
+        if (!ensureKey()) return@LaunchedEffect
+        val uri = sh.imageUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        messages += ChatMessage(true, "📤 Shared: " + (sh.text?.take(120) ?: "receipt photo"))
+        thinking = true
+        val draft = parseTransaction(context, sh.text, uri?.let { uriToReceiptB64(context, it) }, categories)
+        if (draft != null) {
+            onDraft(
+                TransactionEntity(
+                    amountCentavos = draft.amountCentavos,
+                    type = draft.type,
+                    category = draft.category,
+                    epochDay = LocalDate.now().minusDays(draft.daysAgo.toLong()).toEpochDay(),
+                    note = draft.note
+                )
+            )
+            messages += ChatMessage(false, "Shared receipt drafted — check the form and hit Save. ✏️")
+        } else {
+            val history = messages.dropLast(1).toList()
+            when (val ans = askGemini(context, buildDigest(state, payday, savings, loanable, loaned, bills), history, sh.text ?: "What do you see in this receipt?")) {
+                is AiAnswer.Ok -> messages += ChatMessage(false, ans.text)
+                is AiAnswer.Err -> messages += ChatMessage(false, "⚠️ " + ans.text)
+            }
+        }
+        thinking = false
     }
 
     // Item count is deterministic: 2 headers + insights + messages + typing row.
@@ -357,6 +449,13 @@ fun AiScreen(state: MoneyUiState) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Receipt attach (v2.84): photo → Buddy parses → pre-filled form.
+            TextButton(
+                onClick = { receiptPicker.launch("image/*") },
+                enabled = !thinking
+            ) {
+                Text(if (pendingImage != null) "🖼✓" else "📎")
+            }
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
