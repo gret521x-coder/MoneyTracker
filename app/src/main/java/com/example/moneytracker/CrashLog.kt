@@ -12,7 +12,7 @@ import java.util.Date
  * before chaining to the previous handler. Small, best-effort, no PII.
  */
 object CrashLog {
-    private const val NAME = "last_crash.txt"
+    internal const val NAME = "last_crash.txt"
     private const val MAX_CHARS = 4000
 
     fun install(context: Context) {

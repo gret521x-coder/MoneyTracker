@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
@@ -218,6 +219,9 @@ fun MoneyTrackerApp(
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
+    var showNotif by remember { mutableStateOf(false) }
+    var notifTick by remember { mutableIntStateOf(0) }
+    val (notifItems, notifUnread) = notifFeed(updateError, notifTick)
     var showUpdateDialog by remember { mutableStateOf(false) }
     var downloadStartedFor by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -402,6 +406,14 @@ fun MoneyTrackerApp(
                     IconButton(onClick = { showAccountDialog = true }) {
                         Icon(Icons.Filled.AccountCircle, contentDescription = "Account & family")
                     }
+                    // 🔔 Family + errors only — money never appears here.
+                    IconButton(onClick = { showNotif = true }) {
+                        BadgedBox(
+                            badge = { if (notifUnread > 0) Badge { Text("$notifUnread") } }
+                        ) {
+                            Icon(Icons.Filled.Notifications, contentDescription = "Notifications")
+                        }
+                    }
                     if (BuildConfig.SELF_UPDATE_ENABLED) {
                         if (checkingUpdate || downloading) {
                             CircularProgressIndicator(
@@ -498,6 +510,13 @@ fun MoneyTrackerApp(
                     AiScreen(state = state)
                 }
             }
+        }
+    }
+
+    if (showNotif) {
+        NotifDialog(feed = notifItems) {
+            showNotif = false
+            notifTick++
         }
     }
 
