@@ -261,7 +261,7 @@ object AlarmPlayer {
             val notification = NotificationCompat.Builder(appCtx, "alarms")
                 .setContentTitle(if (forceEater) "🔥 MAX blast from $fromName" else "⏰ Wake up! Alarm from $fromName")
                 .setContentText("Tap to open the dismiss screen.")
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setSmallIcon(com.example.moneytracker.R.drawable.ic_notif_pin)
                 .setContentIntent(pending)
                 // Wakes the screen + launches I'M AWAKE even from screen-off.
                 .setFullScreenIntent(pending, true)

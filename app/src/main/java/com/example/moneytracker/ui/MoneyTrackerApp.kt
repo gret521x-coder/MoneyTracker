@@ -1435,10 +1435,12 @@ private fun CategoryDonut(
     }
     val total = positive.values.sum().coerceAtLeast(1L)
     val sorted = positive.entries.sortedByDescending { it.value }
-    val slices = sorted.take(5).mapIndexed { i, e ->
-        Triple(e.key, e.value, chartColors[i % chartColors.size])
+    // Slice colors = category identity (same tints as the transaction
+    // chips) so Food is orange everywhere — not rank-purple in the donut.
+    val slices = sorted.take(5).map { e ->
+        Triple(e.key, e.value, categoryTint(e.key))
     } + (sorted.drop(5).sumOf { it.value }.takeIf { it > 0 }?.let {
-        listOf(Triple("Rest", it, chartColors[5 % chartColors.size]))
+        listOf(Triple("Rest", it, Color(0xFF9E9E9E)))
     } ?: emptyList())
     Row(
         modifier = Modifier.fillMaxWidth(),

@@ -367,7 +367,7 @@ class LocationShareService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Sharing location with family")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(com.example.moneytracker.R.drawable.ic_notif_pin)
             .setOngoing(true)
             .build()
     }

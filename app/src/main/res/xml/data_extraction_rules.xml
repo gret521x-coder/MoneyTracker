@@ -1,2 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<data-extraction-rules />
+<!-- Android 12+: cloud backup excludes API keys (on-device-only promise).
+     Device-to-device transfer keeps them — that's your own new phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="ai_buddy.xml" />
+        <exclude domain="sharedpref" path="commute_traffic.xml" />
+    </cloud-backup>
+</data-extraction-rules>
