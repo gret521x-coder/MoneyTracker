@@ -297,51 +297,60 @@ data class TxDraft(
     val daysAgo: Int
 )
 
-/** Strict JSON parse of a receipt/share/chat text (+ optional receipt photo) into a TxDraft. */
-suspend fun parseTransaction(
+/** Strict JSON parse of text (+ optional photo) into TxDrafts — batch, max 20 (v2.86). */
+suspend fun parseTransactions(
     context: Context,
     text: String?,
     imageB64: String?,
     validCategories: List<String>
-): TxDraft? = withContext(Dispatchers.IO) {
-    if (text.isNullOrBlank() && imageB64 == null) return@withContext null
+): List<TxDraft> = withContext(Dispatchers.IO) {
+    if (text.isNullOrBlank() && imageB64 == null) return@withContext emptyList()
     val key = getApiKey(context)
-    if (key.isBlank()) return@withContext null
+    if (key.isBlank()) return@withContext emptyList()
     val model = getModel(context)
     val catList = validCategories.joinToString(", ")
-    val system = "You extract ONE money transaction from the user's text and/or receipt photo. " +
-        "Reply with ONLY a single-line JSON object, no fences, no commentary: " +
-        "{\"type\":\"EXPENSE or INCOME\",\"amount\":123.45,\"category\":\"...\",\"note\":\"...\",\"daysAgo\":0}. " +
-        "Rules: amount is pesos as a plain number (no commas, no peso sign). " +
+    val system = "You extract money transactions from the user's text and/or statement/receipt photo. " +
+        "Reply with ONLY a JSON array (no fences, no commentary), one object per row, max 20: " +
+        "[{\"type\":\"EXPENSE or INCOME\",\"amount\":123.45,\"category\":\"...\",\"note\":\"...\",\"daysAgo\":0}]. " +
+        "Rules: amount is pesos as a plain number (no commas, no peso sign); minus sign means EXPENSE, plus means INCOME. " +
         "category MUST be exactly one of: $catList. " +
         "note is short: merchant + what (max 8 words), no emoji. " +
-        "daysAgo 0 = today (${LocalDate.now()}), 1 = yesterday, etc. " +
-        "If no clear transaction exists, reply exactly: NONE"
+        "daysAgo 0 = today (${LocalDate.now()}), 1 = yesterday, etc — match each row's date header when shown. " +
+        "Skip balance/total rows and duplicates. If no clear transaction exists, reply exactly: NONE"
     val candidates = listOf(model) + KNOWN_MODELS.map { it.first }.filter { it != model }
     for (m in candidates) {
-        val r = postQuestion(m, key, system, emptyList(), text ?: "Read this receipt photo.", imageB64)
+        val r = postQuestion(m, key, system, emptyList(), text ?: "Read every transaction row in this photo.", imageB64, maxTokens = 2000)
         if (!r.ok) {
             if (!r.retryOtherModel) break
             continue
         }
         val clean = r.text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        if (clean.equals("NONE", ignoreCase = true)) return@withContext null
-        val draft = runCatching {
-            val o = JSONObject(clean.substring(clean.indexOf("{"), clean.lastIndexOf("}") + 1))
-            val amount = o.optDouble("amount", Double.NaN)
-            if (amount.isNaN() || amount <= 0) return@runCatching null
-            val cat = o.optString("category", "Other")
-            TxDraft(
-                type = if (o.optString("type", "EXPENSE").equals("INCOME", true)) "INCOME" else "EXPENSE",
-                amountCentavos = (amount * 100).toLong(),
-                category = if (cat in validCategories) cat else "Other",
-                note = o.optString("note", "").take(80),
-                daysAgo = o.optInt("daysAgo", 0).coerceIn(0, 365)
-            )
+        if (clean.equals("NONE", ignoreCase = true)) return@withContext emptyList()
+        val drafts = runCatching {
+            val raw = if (clean.contains("[")) {
+                clean.substring(clean.indexOf("["), clean.lastIndexOf("]") + 1)
+            } else {
+                "[" + clean.substring(clean.indexOf("{"), clean.lastIndexOf("}") + 1) + "]"
+            }
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val amount = o.optDouble("amount", Double.NaN)
+                if (amount.isNaN() || amount <= 0) return@mapNotNull null
+                val cat = o.optString("category", "Other")
+                TxDraft(
+                    type = if (o.optString("type", "EXPENSE").equals("INCOME", true)) "INCOME" else "EXPENSE",
+                    amountCentavos = (amount * 100).toLong(),
+                    category = if (cat in validCategories) cat else "Other",
+                    note = o.optString("note", "").take(80),
+                    daysAgo = o.optInt("daysAgo", 0).coerceIn(0, 365)
+                )
+            }.take(20)
         }.getOrNull() ?: continue
-        return@withContext draft
+        if (drafts.isEmpty()) continue
+        return@withContext drafts
     }
-    null
+    emptyList()
 }
 
 suspend fun askGemini(
@@ -383,7 +392,8 @@ private fun postQuestion(
     system: String,
     history: List<ChatMessage>,
     question: String,
-    imageB64: String? = null
+    imageB64: String? = null,
+    maxTokens: Int = 400
 ): PostResult {
     return try {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
@@ -419,7 +429,7 @@ private fun postQuestion(
                 .put("parts", userParts)
         )
         body.put("contents", contents)
-        body.put("generationConfig", JSONObject().put("maxOutputTokens", 400).put("temperature", 0.7))
+        body.put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens).put("temperature", 0.7))
         conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = conn.responseCode
         if (code == 200) {

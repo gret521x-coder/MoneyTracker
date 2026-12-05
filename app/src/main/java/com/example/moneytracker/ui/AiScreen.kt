@@ -8,7 +8,7 @@ import android.net.Uri
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import com.example.moneytracker.ai.parseTransaction
+import com.example.moneytracker.ai.parseTransactions
 import com.example.moneytracker.data.TransactionEntity
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
@@ -207,7 +207,7 @@ private fun uriToReceiptB64(context: Context, uri: Uri): String? = runCatching {
 }.getOrNull()
 
 @Composable
-fun AiScreen(state: MoneyUiState, onDraft: (TransactionEntity) -> Unit) {
+fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var keySaved by remember { mutableStateOf(getApiKey(context).isNotBlank()) }
@@ -254,9 +254,9 @@ fun AiScreen(state: MoneyUiState, onDraft: (TransactionEntity) -> Unit) {
             // Parse-first when there's a photo or money-ish text (v2.84);
             // anything unclear falls through to normal coach chat.
             if (img != null || MONEY_HINT.containsMatchIn(q)) {
-                val draft = parseTransaction(context, q.ifBlank { null }, img?.let { uriToReceiptB64(context, it) }, categories)
-                if (draft != null) {
-                    onDraft(
+                val drafts = parseTransactions(context, q.ifBlank { null }, img?.let { uriToReceiptB64(context, it) }, categories)
+                if (drafts.isNotEmpty()) {
+                    onDraft(drafts.map { draft ->
                         TransactionEntity(
                             amountCentavos = draft.amountCentavos,
                             type = draft.type,
@@ -264,8 +264,9 @@ fun AiScreen(state: MoneyUiState, onDraft: (TransactionEntity) -> Unit) {
                             epochDay = LocalDate.now().minusDays(draft.daysAgo.toLong()).toEpochDay(),
                             note = draft.note
                         )
-                    )
-                    messages += ChatMessage(false, "Drafted it — check the form and hit Save. ✏️")
+                    })
+                    val n = drafts.size
+                    messages += ChatMessage(false, if (n == 1) "Drafted it — check the form and hit Save. ✏️" else "Drafted $n — I'll show each form one by one. Hit Save on each. ✏️")
                     thinking = false
                     return@launch
                 }
@@ -288,9 +289,9 @@ fun AiScreen(state: MoneyUiState, onDraft: (TransactionEntity) -> Unit) {
         val uri = sh.imageUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
         messages += ChatMessage(true, "📤 Shared: " + (sh.text?.take(120) ?: "receipt photo"))
         thinking = true
-        val draft = parseTransaction(context, sh.text, uri?.let { uriToReceiptB64(context, it) }, categories)
-        if (draft != null) {
-            onDraft(
+        val drafts = parseTransactions(context, sh.text, uri?.let { uriToReceiptB64(context, it) }, categories)
+        if (drafts.isNotEmpty()) {
+            onDraft(drafts.map { draft ->
                 TransactionEntity(
                     amountCentavos = draft.amountCentavos,
                     type = draft.type,
@@ -298,8 +299,9 @@ fun AiScreen(state: MoneyUiState, onDraft: (TransactionEntity) -> Unit) {
                     epochDay = LocalDate.now().minusDays(draft.daysAgo.toLong()).toEpochDay(),
                     note = draft.note
                 )
-            )
-            messages += ChatMessage(false, "Shared receipt drafted — check the form and hit Save. ✏️")
+            })
+            val n = drafts.size
+            messages += ChatMessage(false, if (n == 1) "Shared receipt drafted — check the form and hit Save. ✏️" else "Shared receipt drafted $n rows — I'll show each form one by one. ✏️")
         } else {
             val history = messages.dropLast(1).toList()
             when (val ans = askGemini(context, buildDigest(state, payday, savings, loanable, loaned, bills), history, sh.text ?: "What do you see in this receipt?")) {

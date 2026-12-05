@@ -243,8 +243,10 @@ fun MoneyTrackerApp(
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
-    // AI Buddy draft (v2.84): pre-filled entity awaiting one-tap Save.
-    var aiDraft by remember { mutableStateOf<TransactionEntity?>(null) }
+    // AI Buddy draft queue (v2.84 single, v2.86 batch): pre-filled entities,
+    // one form at a time, each awaiting one-tap Save.
+    var aiDrafts by remember { mutableStateOf<List<TransactionEntity>>(emptyList()) }
+    var aiTotal by remember { mutableStateOf(0) }
     var showNotif by remember { mutableStateOf(false) }
     var notifTick by remember { mutableIntStateOf(0) }
     val (notifItems, notifUnread) = notifFeed(updateError, notifTick)
@@ -552,7 +554,7 @@ fun MoneyTrackerApp(
                         }
                     )
                 } else {
-                    AiScreen(state = state, onDraft = { aiDraft = it })
+                    AiScreen(state = state, onDraft = { aiDrafts = it; aiTotal = it.size })
                 }
             }
         }
@@ -565,14 +567,17 @@ fun MoneyTrackerApp(
         }
     }
 
-    val draft = aiDraft
-    if (draft != null) {
+    // AI batch queue (v2.86): one form per draft, Save advances to the next.
+    val queue = aiDrafts
+    val head = queue.firstOrNull()
+    if (head != null) {
         TransactionDialog(
-            existing = draft,
-            onDismiss = { aiDraft = null },
+            existing = head,
+            titleSuffix = if (aiTotal > 1) " (${aiTotal - queue.size + 1} of $aiTotal)" else "",
+            onDismiss = { aiDrafts = emptyList() },
             onSave = {
                 viewModel.saveWithPots(it, null)
-                aiDraft = null
+                aiDrafts = queue.drop(1)
             }
         )
     }
@@ -1994,6 +1999,7 @@ private fun TransactionDialog(
     existing: TransactionEntity?,
     onDismiss: () -> Unit,
     onSave: (TransactionEntity) -> Unit,
+    titleSuffix: String = "",
     onDelete: (() -> Unit)? = null
 ) {
     var amountText by remember(existing) {
@@ -2013,7 +2019,7 @@ private fun TransactionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null || existing.id == 0L) "Add transaction" else "Edit transaction") },
+        title = { Text((if (existing == null || existing.id == 0L) "Add transaction" else "Edit transaction") + titleSuffix) },
         text = {
             // Scrollable: chips + fields + buttons overflow small screens
             // and keyboard-up states without this.
