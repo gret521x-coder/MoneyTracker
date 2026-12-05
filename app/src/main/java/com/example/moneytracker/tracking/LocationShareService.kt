@@ -190,7 +190,9 @@ class LocationShareService : Service() {
                     }
                 }
                 FamilySync.publishLocation(pinLat, pinLng, battery, speed, inferred, accuracy)
-                checkArrivals(loc.latitude, loc.longitude)
+                // Fence follows the filtered pin (v2.80): what the family
+                // sees crossing the edge is exactly what fires arrived/left.
+                checkArrivals(pinLat, pinLng)
                 checkBatteryAlert(battery)
             }
         }
@@ -208,9 +210,10 @@ class LocationShareService : Service() {
     private fun checkArrivals(lat: Double, lng: Double) {
         if (placesCache.isEmpty()) return
         val results = FloatArray(1)
-        // Hysteresis: entering needs the true fence, but leaving needs
-        // 1.5x radius + 50 m AND 2 consecutive outside fixes — GPS drift at
-        // the edge can't spam arrived/left anymore.
+        // Edge-triggered both ways (v2.80): the pin crossing the circle
+        // edge IS the event. Both directions need 2 consecutive fixes so
+        // one drifty blip can't spam — the pin filters upstream (accuracy
+        // gate + jump clamp) do the rest. No distance band, ever.
         val distById = placesCache.associate { place ->
             Location.distanceBetween(lat, lng, place.lat, place.lng, results)
             place.id to results[0].toDouble()
@@ -237,20 +240,15 @@ class LocationShareService : Service() {
             }
         }.toMutableSet()
         (distById.keys - rawInside).forEach { enterVotes.remove(it) }
+        // Exits: outside the true fence 2 fixes running = left. The pin
+        // filters already hold drift still, so no band is needed.
         for (id in insideNow - rawInside) {
-            val place = placesCache.find { it.id == id }
-            val dist = distById[id] ?: Double.MAX_VALUE
-            val exitR = (place?.radius ?: 0) * 1.5 + 50.0
-            if (place != null && dist <= exitR) {
-                confirmed.add(id) // Still in the hysteresis band: stay inside.
+            val votes = (exitVotes[id] ?: 0) + 1
+            if (votes < 2) {
+                exitVotes[id] = votes
+                confirmed.add(id) // First outside blip: hold the exit.
             } else {
-                val votes = (exitVotes[id] ?: 0) + 1
-                if (votes < 2) {
-                    exitVotes[id] = votes
-                    confirmed.add(id) // First outside blip: hold the exit.
-                } else {
-                    exitVotes.remove(id)
-                }
+                exitVotes.remove(id)
             }
         }
         val inside = confirmed
