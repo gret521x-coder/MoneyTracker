@@ -32,7 +32,8 @@ import com.example.moneytracker.ui.theme.saveThemeMode
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        CrashLog.install(this)
+        // Crash recorder now installs app-wide in FamilyApp (covers
+        // background processes too), so no per-activity install here.
         installSplashScreen()
         enableEdgeToEdge()
         setContent {
