@@ -154,8 +154,24 @@ fun AccountDialog(
     ) { grants ->
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) FamilySync.setSharing(context, true)
+        if (!granted) return@rememberLauncherForActivityResult
+        FamilySync.setSharing(context, true)
+        // Background location MUST be asked separately (Android 11+ ignores
+        // it when bundled with foreground): this second prompt is what
+        // offers "Allow all the time" so tracking survives app-closed.
+        if (Build.VERSION.SDK_INT >= 29 && ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            bgPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
     }
+
+    // Second-stage prompt: "Allow all the time". No-op callback — sharing
+    // is already on; this only upgrades the grant level.
+    val bgPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
 
     var healthTick by remember { mutableStateOf(0) }
     val healthPermLauncher = rememberLauncherForActivityResult(
