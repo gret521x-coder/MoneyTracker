@@ -111,3 +111,8 @@ may briefly reappear until you're back online — just delete again.
 - `app/src/main/java/com/example/moneytracker/update` — GitHub release update checker/downloader
 - `firestore.rules` — Firestore security rules to paste in the Firebase console
 - `MoneyTracker-debug.apk` — original uploaded APK kept for reference and data-compatibility checks
+
+## License
+
+Copyright © 2026 gret521x-coder. All rights reserved.
+Proprietary — see [LICENSE](LICENSE). Family use only unless permitted in writing.

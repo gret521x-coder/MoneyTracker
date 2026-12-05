@@ -1,3 +1,5 @@
+// Copyright (c) 2026 gret521x-coder. All rights reserved.
+// Proprietary — see LICENSE at the repository root.
 package com.example.moneytracker.ui
 
 import android.widget.Toast
