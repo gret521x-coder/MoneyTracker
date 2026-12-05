@@ -1,2 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<full-backup-content />
+<!-- Full backup (Android 11 and below): everything backs up EXCEPT API keys.
+     Gemini/TomTom keys are on-device-only by privacy promise — reinstalling
+     re-enters them, which also re-verifies the owner. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="ai_buddy.xml" />
+    <exclude domain="sharedpref" path="commute_traffic.xml" />
+</full-backup-content>

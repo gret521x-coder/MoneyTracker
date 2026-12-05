@@ -109,6 +109,8 @@ fun AccountDialog(
     var sirenPlaying by remember { mutableStateOf(false) }
     var sirenInfo by remember { mutableStateOf(AlarmPlayer.debugAudioState(context)) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var showLeaveConfirm by remember { mutableStateOf(false) }
+    var showSignoutConfirm by remember { mutableStateOf(false) }
     var resetBusy by remember { mutableStateOf(false) }
     var crashLog by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { crashLog = CrashLog.read(context) }
@@ -579,16 +581,10 @@ fun AccountDialog(
             if (session.configured && user != null) {
                 Row {
                     TextButton(
-                        onClick = {
-                            session.leaveFamily()
-                            onDismiss()
-                        }
+                        onClick = { showLeaveConfirm = true }
                     ) { Text("Leave family") }
                     TextButton(
-                        onClick = {
-                            session.signOut()
-                            onDismiss()
-                        }
+                        onClick = { showSignoutConfirm = true }
                     ) { Text("Sign out") }
                 }
             }
@@ -628,6 +624,46 @@ fun AccountDialog(
                 TextButton(onClick = { showResetConfirm = false }) {
                     Text("Cancel")
                 }
+            }
+        )
+    }
+
+    if (showLeaveConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLeaveConfirm = false },
+            title = { Text("Leave this family?") },
+            text = { Text("Syncing stops on this phone until you rejoin with the family code. Your family keeps everything.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLeaveConfirm = false
+                        session.leaveFamily()
+                        onDismiss()
+                    }
+                ) { Text("Leave", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLeaveConfirm = false }) { Text("Stay") }
+            }
+        )
+    }
+
+    if (showSignoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignoutConfirm = false },
+            title = { Text("Sign out?") },
+            text = { Text("You'll stop syncing until you sign back in. Your data stays safe in the family cloud.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSignoutConfirm = false
+                        session.signOut()
+                        onDismiss()
+                    }
+                ) { Text("Sign out") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignoutConfirm = false }) { Text("Cancel") }
             }
         )
     }
