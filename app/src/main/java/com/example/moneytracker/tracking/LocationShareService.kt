@@ -74,6 +74,9 @@ class LocationShareService : Service() {
     private data class Fix(val lat: Double, val lng: Double, val time: Long)
     private var lastFix: Fix? = null
 
+    /** Last published pin (v2.77 filters) — survives across callbacks. */
+    private var lastPin: Fix? = null
+
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             // Fused batches under max-delay: feed EVERY fix through the trip
@@ -119,6 +122,37 @@ class LocationShareService : Service() {
                     }
                 }
                 val loc = fixes.last()
+                // Pin filters (v2.77): the family sees pinLat/pinLng, never
+                // raw fixes — kills visible jumping while stationary.
+                // Trips/geofence above already used raw fixes (own guards).
+                var pinLat = loc.latitude
+                var pinLng = loc.longitude
+                val pinAcc = if (loc.hasAccuracy()) loc.accuracy else Float.MAX_VALUE
+                if (pinAcc <= 50f) {
+                    // Impossible-jump clamp: jumps needing 300+ km/h aren't real.
+                    lastPin?.let { prev ->
+                        val r = FloatArray(1)
+                        Location.distanceBetween(prev.lat, prev.lng, pinLat, pinLng, r)
+                        val dtS = ((loc.time - prev.time) / 1000f).coerceAtLeast(1f)
+                        if (r[0] / dtS > 300_000f / 3600f) {
+                            pinLat = prev.lat
+                            pinLng = prev.lng
+                        }
+                    }
+                    // Snap-to-place: inside a circle with a poor fix, rest
+                    // at center. Good GPS (<=25 m) still shows real movement.
+                    if (pinAcc > 25f) {
+                        placesCache.firstOrNull { p ->
+                            val rr = FloatArray(1)
+                            Location.distanceBetween(pinLat, pinLng, p.lat, p.lng, rr)
+                            rr[0] <= p.radius
+                        }?.let { pinLat = it.lat; pinLng = it.lng }
+                    }
+                    lastPin = Fix(pinLat, pinLng, loc.time)
+                } else {
+                    // Poor fix: hold the last pin (raw if we never had one).
+                    lastPin?.let { pinLat = it.lat; pinLng = it.lng }
+                }
                 // Speed-is-truth: GPS speed overrides AR (AR lags 30-90 s on
                 // transitions and often reports confident "still" mid-drive).
                 // Bands (v2.75): 8+ driving, 1-5 walking, 5-8 defers to AR
@@ -155,7 +189,7 @@ class LocationShareService : Service() {
                         FamilySync.publishDriveEvent("overspeed", kmh = (speed * 3.6f).toInt())
                     }
                 }
-                FamilySync.publishLocation(loc.latitude, loc.longitude, battery, speed, inferred, accuracy)
+                FamilySync.publishLocation(pinLat, pinLng, battery, speed, inferred, accuracy)
                 checkArrivals(loc.latitude, loc.longitude)
                 checkBatteryAlert(battery)
             }
