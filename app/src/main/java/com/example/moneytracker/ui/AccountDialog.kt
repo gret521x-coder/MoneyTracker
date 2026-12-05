@@ -149,6 +149,13 @@ fun AccountDialog(
             ) == PackageManager.PERMISSION_GRANTED
     }
 
+    // Second-stage prompt: "Allow all the time". Declared BEFORE the main
+    // launcher (Kotlin has no forward refs) — fired from its callback.
+    // No-op callback: sharing is already on; this only upgrades the grant.
+    val bgPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -166,12 +173,6 @@ fun AccountDialog(
             bgPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         }
     }
-
-    // Second-stage prompt: "Allow all the time". No-op callback — sharing
-    // is already on; this only upgrades the grant level.
-    val bgPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
 
     var healthTick by remember { mutableStateOf(0) }
     val healthPermLauncher = rememberLauncherForActivityResult(
