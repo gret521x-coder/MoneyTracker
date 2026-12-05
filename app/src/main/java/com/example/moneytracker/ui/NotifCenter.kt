@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.moneytracker.CrashLog
 import com.example.moneytracker.sync.ArrivalEvent
+import com.example.moneytracker.sync.CrashReport
 import com.example.moneytracker.sync.DriveEvent
 import com.example.moneytracker.sync.FamilySync
 import java.io.File
@@ -87,6 +88,15 @@ private fun driveLine(ev: DriveEvent): NotifItem {
     }
 }
 
+private fun crashLine(r: CrashReport): NotifItem {
+    val who = r.name.ifBlank { "Family" }
+    val device = r.device.ifBlank { "A phone" }
+    val meta = "$who · v${r.appVersion.ifBlank { "?" }} · Android ${r.android.ifBlank { "?" }}"
+    val exc = r.trace.lines().getOrNull(1)?.take(120)?.takeIf { it.isNotBlank() }
+    val sub = listOf(meta, exc).filterNotNull().joinToString(" · ")
+    return NotifItem("🔴", "$device crashed", sub, r.at, urgent = true)
+}
+
 private fun arrivalLine(ev: ArrivalEvent): NotifItem {
     val who = ev.name.ifBlank { "Family" }
     val place = ev.place.ifBlank { "a place" }
@@ -109,14 +119,16 @@ fun notifFeed(updateError: String?, seenTick: Int): Pair<List<NotifItem>, Int> {
     val checkins by FamilySync.checkins.collectAsState()
     var drives by remember { mutableStateOf<List<DriveEvent>>(emptyList()) }
     var arrivals by remember { mutableStateOf<List<ArrivalEvent>>(emptyList()) }
+    var crashes by remember { mutableStateOf<List<CrashReport>>(emptyList()) }
     LaunchedEffect(Unit) {
         drives = FamilySync.getDriveEvents(10)
         arrivals = FamilySync.getArrivals(10)
+        crashes = FamilySync.getCrashReports(10)
     }
     val lastSeen = remember(seenTick) { notifLastSeen(context) }
     val crash = remember(seenTick) { CrashLog.read(context) }
     val crashAt = remember(seenTick) { crashFileAt(context) }
-    val items = remember(sos, alarm, checkins, drives, arrivals, crash, updateError) {
+    val items = remember(sos, alarm, checkins, drives, arrivals, crashes, crash, updateError) {
         buildList {
             sos?.let { s ->
                 val batt = if (s.battery >= 0) " · 🔋${s.battery}%" else ""
@@ -125,6 +137,7 @@ fun notifFeed(updateError: String?, seenTick: Int): Pair<List<NotifItem>, Int> {
             alarm?.let { a ->
                 add(NotifItem("⏰", "Wake-up blast incoming", "From ${a.fromName.ifBlank { "family" }}", a.at, urgent = true))
             }
+            crashes.forEach { add(crashLine(it)) }
             drives.forEach { add(driveLine(it)) }
             arrivals.forEach { add(arrivalLine(it)) }
             checkins.sortedByDescending { it.at }.take(5).forEach { c ->
@@ -132,7 +145,7 @@ fun notifFeed(updateError: String?, seenTick: Int): Pair<List<NotifItem>, Int> {
             }
             if (crash != null) {
                 val exc = crash.lines().getOrNull(1)?.take(140) ?: "See Account for details"
-                add(NotifItem("🔴", "Last crash", exc, crashAt))
+                add(NotifItem("🔴", "Last crash · this phone", exc, crashAt))
             }
             // Update errors show but never badge (at = 0): they'd relight
             // the badge on every recompute while the problem persists.

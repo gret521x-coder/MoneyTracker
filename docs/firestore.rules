@@ -1,6 +1,7 @@
 rules_version = '2';
 
 // MoneyTracker family sync rules (v2.67: membership-enforced).
+// v2.73: + crashReports (family crash inbox for the bell).
 // Paste this into Firebase console -> Firestore Database -> Rules -> Publish.
 //
 // Model:
@@ -89,6 +90,9 @@ service cloud.firestore {
         allow read, write: if isMember(familyId);
       }
       match /alarms/{alarmId} {
+        allow read, write: if isMember(familyId);
+      }
+      match /crashReports/{reportId} {
         allow read, write: if isMember(familyId);
       }
     }

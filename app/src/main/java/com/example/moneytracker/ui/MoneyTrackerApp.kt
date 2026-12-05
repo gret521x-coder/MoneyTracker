@@ -109,6 +109,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.tasks.await
 import com.example.moneytracker.BuildConfig
+import com.example.moneytracker.CrashReporter
 import com.example.moneytracker.data.TransactionEntity
 import com.example.moneytracker.money.PaydayStatus
 import com.example.moneytracker.money.clearPaySettings
@@ -310,6 +311,13 @@ fun MoneyTrackerApp(
         LaunchedEffect(Unit) {
             checkUpdates(autoDownload = true)
         }
+    }
+
+    // Crash inbox: after a crash, the first launch with a family uploads
+    // the log once (CrashReporter dedupes by file mtime).
+    val familyId by FamilySync.familyId.collectAsState()
+    LaunchedEffect(familyId) {
+        if (familyId != null) CrashReporter.maybeUpload(context)
     }
 
     Scaffold(
