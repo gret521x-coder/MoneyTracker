@@ -43,7 +43,8 @@ class ActivityReceiver : BroadcastReceiver() {
         val activity = result.mostProbableActivity ?: return
         val label = when (activity.type) {
             DetectedActivity.IN_VEHICLE -> "driving"
-            DetectedActivity.ON_BICYCLE -> "cycling"
+            // No cycling label: PH bikes/trikes/e-bikes are traffic (v2.79).
+            DetectedActivity.ON_BICYCLE -> "driving"
             DetectedActivity.ON_FOOT, DetectedActivity.WALKING -> "walking"
             DetectedActivity.RUNNING -> "running"
             DetectedActivity.STILL -> "still"
@@ -72,7 +73,8 @@ class ActivityReceiver : BroadcastReceiver() {
         for (event in result.transitionEvents) {
             val label = when (event.activityType) {
                 DetectedActivity.IN_VEHICLE -> "driving"
-                DetectedActivity.ON_BICYCLE -> "cycling"
+                // No cycling label: PH bikes/trikes/e-bikes are traffic (v2.79).
+                DetectedActivity.ON_BICYCLE -> "driving"
                 DetectedActivity.ON_FOOT, DetectedActivity.WALKING -> "walking"
                 DetectedActivity.RUNNING -> "running"
                 DetectedActivity.STILL -> "still"

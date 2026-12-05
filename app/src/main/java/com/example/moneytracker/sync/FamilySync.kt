@@ -650,12 +650,13 @@ object FamilySync {
         SystemClock.elapsedRealtime() - lastArAt > 120_000L
 
     /**
-     * True when AR recently claimed human-powered motion. GPS speed can't
-     * tell a 20 km/h cyclist from a car — only AR can — so a fresh
-     * bike/run claim vetoes the speed-is-truth driving override.
+     * True when AR recently claimed running. GPS speed can't tell a fast
+     * runner from a slow car — only AR can — so a fresh run claim vetoes
+     * the speed-is-truth driving override. (Bicycles count as driving:
+     * PH trikes and e-bikes move like traffic, not pedestrians.)
      */
     fun arClaimsHumanPower(): Boolean =
-        !isActivitySilent() && lastArLabel in setOf("cycling", "running")
+        !isActivitySilent() && lastArLabel == "running"
 
     /**
      * True when AR recently + confidently said still (poll stills pass a
