@@ -9,8 +9,11 @@ captures/
 .externalNativeBuild/
 .cxx/
 *.apk
-!MoneyTracker-debug.apk
-!MoneyTracker-v*.apk
+# Python bytecode (alarm sound generator)
+__pycache__/
+*.pyc
+# Bot's CI scratch file, regenerated every build
+/build-errors.txt
 # Secrets: restored from GitHub Actions secrets at build time, never in git
 /app/google-services.json
 app/moneytracker.p12

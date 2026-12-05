@@ -149,12 +149,29 @@ fun AccountDialog(
             ) == PackageManager.PERMISSION_GRANTED
     }
 
+    // Second-stage prompt: "Allow all the time". Declared BEFORE the main
+    // launcher (Kotlin has no forward refs) — fired from its callback.
+    // No-op callback: sharing is already on; this only upgrades the grant.
+    val bgPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) FamilySync.setSharing(context, true)
+        if (!granted) return@rememberLauncherForActivityResult
+        FamilySync.setSharing(context, true)
+        // Background location MUST be asked separately (Android 11+ ignores
+        // it when bundled with foreground): this second prompt is what
+        // offers "Allow all the time" so tracking survives app-closed.
+        if (Build.VERSION.SDK_INT >= 29 && ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            bgPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
     }
 
     var healthTick by remember { mutableStateOf(0) }

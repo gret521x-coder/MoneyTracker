@@ -478,6 +478,25 @@ object FamilySync {
     }
 
     fun leaveFamily() {
+        // Revoke our own membership server-side (fire-and-forget): under
+        // membership-enforced rules a stale uid would keep read access.
+        runCatching {
+            val uid = currentUid()
+            val fid = _familyId.value
+            if (uid != null && fid != null) {
+                val ref = Firebase.firestore.collection("families").document(fid)
+                scope.launch {
+                    runCatching {
+                        ref.update(
+                            mapOf(
+                                "members" to FieldValue.arrayRemove(uid),
+                                "memberNames.$uid" to FieldValue.delete()
+                            )
+                        ).await()
+                    }
+                }
+            }
+        }
         setSharing(app, false)
         stop()
         prefs().edit()
