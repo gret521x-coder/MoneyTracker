@@ -122,6 +122,13 @@ class LocationShareService : Service() {
                     }
                 }
                 val loc = fixes.last()
+                // Crash guard (v2.95): feed GPS to the impact state machine.
+                // The accelerometer only runs mid-trip to sip battery.
+                val tripOn = TripEngine.isActive()
+                CrashGuard.setArmed(this, tripOn)
+                if (tripOn) {
+                    CrashGuard.onFix(applicationContext, speed * 3.6f, true, loc.latitude, loc.longitude, battery)
+                }
                 // Pin filters (v2.77): the family sees pinLat/pinLng, never
                 // raw fixes — kills visible jumping while stationary.
                 // Trips/geofence above already used raw fixes (own guards).
@@ -404,6 +411,9 @@ class LocationShareService : Service() {
     override fun onDestroy() {
         scopeJob.cancel()
         TripEngine.onTripStarted = null
+        // Countdown lives in CrashGuard's own scope, so a dead service
+        // can't lose a pending SOS — only the sensor stands down here.
+        CrashGuard.setArmed(this, false)
         runCatching {
             LocationServices.getFusedLocationProviderClient(this)
                 .removeLocationUpdates(callback)

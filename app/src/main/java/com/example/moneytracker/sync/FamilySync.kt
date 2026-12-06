@@ -134,7 +134,10 @@ data class SosAlert(
     val lat: Double = 0.0,
     val lng: Double = 0.0,
     val battery: Int = -1,
-    val at: Long = 0L
+    val at: Long = 0L,
+    // Crash guard (v2.95): kind="crash" + impact G. Old docs read as "".
+    val kind: String = "",
+    val maxG: Float = 0f
 )
 
 data class Bill(
@@ -885,7 +888,13 @@ object FamilySync {
 
     // ---------- SOS + battery alerts ----------
 
-    suspend fun sendSos(lat: Double, lng: Double, battery: Int): Boolean {
+    suspend fun sendSos(
+        lat: Double,
+        lng: Double,
+        battery: Int,
+        kind: String = "",
+        maxG: Float = 0f
+    ): Boolean {
         if (!ready()) return false
         val uid = currentUid() ?: return false
         return runCatching {
@@ -896,7 +905,9 @@ object FamilySync {
                     "lat" to lat,
                     "lng" to lng,
                     "battery" to battery,
-                    "at" to System.currentTimeMillis()
+                    "at" to System.currentTimeMillis(),
+                    "kind" to kind,
+                    "maxG" to maxG
                 )
             ).await()
         }.isSuccess
@@ -969,7 +980,14 @@ object FamilySync {
         }
     }
 
-    private fun showSosNotification(name: String) {
+    private fun showSosNotification(name: String, kind: String = "", maxG: Float = 0f) {
+        // Crash copy (v2.95): family sees impact severity at a glance.
+        val sosTitle = if (kind == "crash") "\uD83D\uDEA8 Possible crash — $name" else "\uD83C\uDD98 SOS from $name"
+        val sosText = if (kind == "crash" && maxG > 0) {
+            "Impact ${"%.1f".format(maxG)}G · tap to open the map."
+        } else {
+            "Tap to open the family map."
+        }
         runCatching {
             val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
@@ -989,8 +1007,8 @@ object FamilySync {
                 app, 1, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(app, "sos")
-                .setContentTitle("\uD83C\uDD98 SOS from $name")
-                .setContentText("Tap to open the family map.")
+                .setContentTitle(sosTitle)
+                .setContentText(sosText)
                 .setSmallIcon(com.example.moneytracker.R.drawable.ic_notif_pin)
                 .setContentIntent(pending)
                 .setAutoCancel(true)
@@ -2077,7 +2095,9 @@ object FamilySync {
                         lat = (data["lat"] as? Number)?.toDouble() ?: 0.0,
                         lng = (data["lng"] as? Number)?.toDouble() ?: 0.0,
                         battery = (data["battery"] as? Number)?.toInt() ?: -1,
-                        at = at
+                        at = at,
+                        kind = data["kind"] as? String ?: "",
+                        maxG = (data["maxG"] as? Number)?.toFloat() ?: 0f
                     )
                 } else null
                 val lastSeen = prefs().getLong(KEY_LAST_SOS, 0L)
@@ -2088,7 +2108,9 @@ object FamilySync {
                     (data?.get("uid") as? String) != currentUid()
                 ) {
                     showSosNotification(
-                        (data?.get("name") as? String)?.takeIf { it.isNotBlank() } ?: "Family"
+                        (data?.get("name") as? String)?.takeIf { it.isNotBlank() } ?: "Family",
+                        (data?.get("kind") as? String) ?: "",
+                        (data?.get("maxG") as? Number)?.toFloat() ?: 0f
                     )
                 }
             }

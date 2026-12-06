@@ -137,7 +137,13 @@ fun notifFeed(updateError: String?, seenTick: Int): Pair<List<NotifItem>, Int> {
             val me = FamilySync.myUid()
             sos?.let { s ->
                 val batt = if (s.battery >= 0) " · 🔋${s.battery}%" else ""
-                add(NotifItem("🆘", "SOS from ${s.name.ifBlank { "family" }}", "Active now$batt", s.at, urgent = true))
+                // Crash SOS (v2.95): red bell with impact severity.
+                if (s.kind == "crash") {
+                    val g = if (s.maxG > 0) "%.1fG impact".format(s.maxG) else "impact"
+                    add(NotifItem("🚨", "Possible crash — ${s.name.ifBlank { "family" }}", "$g$batt", s.at, urgent = true))
+                } else {
+                    add(NotifItem("🆘", "SOS from ${s.name.ifBlank { "family" }}", "Active now$batt", s.at, urgent = true))
+                }
             }
             alarm?.let { a ->
                 add(NotifItem("⏰", "Wake-up blast incoming", "From ${a.fromName.ifBlank { "family" }}", a.at, urgent = true))

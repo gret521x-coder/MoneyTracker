@@ -75,6 +75,7 @@ import com.example.moneytracker.ai.saveApiKey
 import com.example.moneytracker.traffic.clearTomTomKey
 import com.example.moneytracker.traffic.getTomTomKey
 import com.example.moneytracker.tracking.AlarmPlayer
+import com.example.moneytracker.tracking.CrashGuard
 import com.example.moneytracker.traffic.saveTomTomKey
 import com.example.moneytracker.ai.saveModel
 import com.example.moneytracker.CrashLog
@@ -388,6 +389,29 @@ fun AccountDialog(
                         AlarmPlayer.playSystemBeep(context)
                         sirenInfo = AlarmPlayer.debugAudioState(context)
                     }) { Text("🔔") }
+                }
+                Spacer(Modifier.height(16.dp))
+                // Crash guard (v2.95): toggle + live max-G + safe test mode.
+                val crashMax = CrashGuard.maxG(context)
+                var crashOn by remember { mutableStateOf(CrashGuard.isEnabled(context)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Crash guard", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (crashOn) "On · max ${"%.1f".format(crashMax)}G · auto-SOS on heavy impact"
+                            else "Off — no impact detection",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = { CrashGuard.test(context) }) { Text("Test") }
+                    Switch(
+                        checked = crashOn,
+                        onCheckedChange = {
+                            crashOn = it
+                            CrashGuard.setEnabled(context, it)
+                        }
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
