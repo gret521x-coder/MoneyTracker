@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.moneytracker.tracking.CrashGuard
 import com.example.moneytracker.ui.theme.MoneyTrackerTheme
+import com.example.moneytracker.ui.theme.loadThemeMode
 import kotlinx.coroutines.delay
 
 /**
@@ -51,7 +52,7 @@ class CrashActivity : ComponentActivity() {
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
-            MoneyTrackerTheme {
+            MoneyTrackerTheme(mode = loadThemeMode(this)) {
                 CrashScreen(onDone = { finish() })
             }
         }
@@ -117,7 +118,7 @@ private fun CrashScreen(onDone: () -> Unit) {
                     Toast.makeText(context, "Glad you're OK ✓", Toast.LENGTH_SHORT).show()
                     onDone()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2F9E44)),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("I'M OK — CANCEL", fontSize = 20.sp, fontWeight = FontWeight.Bold)

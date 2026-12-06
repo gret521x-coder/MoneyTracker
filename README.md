@@ -70,7 +70,7 @@ family can read.
 ## ✨ App perks
 
 - **Self-updating** — new versions download and install from inside the app
-- **6 themes × Light / Dark / AMOLED** — Plum, Ocean, Sunset, Forest, Rose, Gold
+- **White + Dark AMOLED** — paper-bright day mode, true-black night mode
 - **Animated launch** — springy emblem + *"Your family's map and money, simplified."*
 - **Private by architecture** — membership-checked cloud rules, on-device API keys, zero ad SDKs
 

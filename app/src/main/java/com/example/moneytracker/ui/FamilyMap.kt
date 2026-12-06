@@ -16,7 +16,6 @@ import android.graphics.drawable.Drawable
 import android.view.animation.LinearInterpolator
 import android.widget.Toast
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +61,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.moneytracker.BuildConfig
+import com.example.moneytracker.ui.theme.isAppDarkTheme
 import com.example.moneytracker.sync.HistoryPoint
 import com.example.moneytracker.sync.MemberLocation
 import com.example.moneytracker.sync.Place
@@ -318,7 +318,7 @@ private fun clusterPinBitmap(context: Context, photos: List<Bitmap?>): Bitmap {
         paint.style = Paint.Style.FILL
         paint.color = android.graphics.Color.WHITE
         canvas.drawCircle(cx, cy, d / 2f, paint)
-        paint.color = 0xFF6750A4.toInt()
+        paint.color = 0xFF006B3F.toInt()
         canvas.drawCircle(cx, cy, d / 2f - 3 * density, paint)
         paint.color = android.graphics.Color.WHITE
         paint.textSize = 18 * density
@@ -369,7 +369,7 @@ private fun badgeLabel(activity: String, kmh: Int, fresh: Boolean, saver: Boolea
 }
 
 /** Dot pin in the member's color (avatar-style fallback when no photo). */
-private fun dotPinBitmap(context: Context, sizePx: Int, color: Int = 0xFF6750A4.toInt()): Bitmap {
+private fun dotPinBitmap(context: Context, sizePx: Int, color: Int = 0xFF00A651.toInt()): Bitmap {
     val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -386,7 +386,7 @@ private fun dotPinBitmap(context: Context, sizePx: Int, color: Int = 0xFF6750A4.
  * color whose tip is the exact geo-point (markers anchor bottom-center,
  * so the tip never lies).
  */
-private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float, tailColor: Int = 0xFF6750A4.toInt()) {
+private fun drawPinTail(canvas: Canvas, cx: Float, topY: Float, density: Float, tailColor: Int = 0xFF00A651.toInt()) {
     val tailW = 22 * density
     val tailH = 15 * density
     val border = 3 * density
@@ -500,7 +500,7 @@ fun FamilyMap(
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val systemDark = isSystemInDarkTheme()
+    val systemDark = isAppDarkTheme()
     var mapRef by remember { mutableStateOf<MapView?>(null) }
     var fittedUids by remember { mutableStateOf(emptySet<String>()) }
     var lastTripKey by remember { mutableStateOf("") }
@@ -968,8 +968,8 @@ fun FamilyMap(
                     }
                     val fence = Polygon().apply {
                         points = circlePoints(center, place.radius.toDouble())
-                        fillPaint.color = if (occupied) 0x334CAF50 else 0x336750A4
-                        outlinePaint.color = (if (occupied) 0xFF4CAF50 else 0xFF6750A4).toInt()
+                        fillPaint.color = if (occupied) 0x334CAF50 else 0x339E9E9E
+                        outlinePaint.color = (if (occupied) 0xFF4CAF50 else 0xFF9E9E9E).toInt()
                         outlinePaint.strokeWidth = if (occupied) 5f else 3f
                         title = "📍 ${place.name}"
                     }
