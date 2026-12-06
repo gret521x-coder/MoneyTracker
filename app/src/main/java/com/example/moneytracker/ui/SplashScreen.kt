@@ -48,8 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.example.moneytracker.R
 import kotlinx.coroutines.delay
 
-/** Brand plum (sampled from the icon art) + cream — fixed in both themes. */
-private val SplashPlum = Color(0xFF6B4BAA)
+/** Maya-green brand splash + cream — fixed in both themes (v2.97). */
+private val SplashGreen = Color(0xFF006B3F)
 private val SplashCream = Color(0xFFFFF8F0)
 
 const val SPLASH_SLOGAN = "Your family's map and money, simplified."
@@ -94,7 +94,7 @@ fun AnimatedSplash(onFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SplashPlum),
+            .background(SplashGreen),
         contentAlignment = Alignment.Center
     ) {
         Column(

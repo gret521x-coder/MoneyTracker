@@ -28,9 +28,7 @@ import com.example.moneytracker.ui.MoneyTrackerApp
 import com.example.moneytracker.ui.SessionViewModel
 import com.example.moneytracker.ui.SharedInbox
 import com.example.moneytracker.ui.theme.MoneyTrackerTheme
-import com.example.moneytracker.ui.theme.loadAppTheme
 import com.example.moneytracker.ui.theme.loadThemeMode
-import com.example.moneytracker.ui.theme.saveAppTheme
 import com.example.moneytracker.ui.theme.saveThemeMode
 
 class MainActivity : ComponentActivity() {
@@ -43,10 +41,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             var themeMode by remember { mutableStateOf(loadThemeMode(this@MainActivity)) }
-            var appTheme by remember { mutableStateOf(loadAppTheme(this@MainActivity)) }
             // Saveable: rotation mid-splash must not replay the brand moment.
             var showSplash by rememberSaveable { mutableStateOf(true) }
-            MoneyTrackerTheme(mode = themeMode, theme = appTheme) {
+            MoneyTrackerTheme(mode = themeMode) {
                 val session: SessionViewModel = viewModel()
                 Box(modifier = Modifier.fillMaxSize()) {
                     AuthGate(session = session) {
@@ -57,11 +54,6 @@ class MainActivity : ComponentActivity() {
                                 themeMode = it
                                 saveThemeMode(this@MainActivity, it)
                             },
-                            theme = appTheme,
-                            onThemeChange = {
-                                appTheme = it
-                                saveAppTheme(this@MainActivity, it)
-                            }
                         )
                     }
                     // Animated brand moment over first content, then gone.

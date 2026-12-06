@@ -11,7 +11,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +37,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -131,8 +131,8 @@ import com.example.moneytracker.money.spentSinceCutoff
 import com.example.moneytracker.sync.Bill
 import com.example.moneytracker.sync.FamilySync
 import com.example.moneytracker.tracking.CrashGuard
-import com.example.moneytracker.ui.theme.AppTheme
 import com.example.moneytracker.ui.theme.ThemeMode
+import com.example.moneytracker.ui.theme.isAppDarkTheme
 import com.example.moneytracker.update.UpdateChecker
 import com.example.moneytracker.update.UpdateInfo
 import kotlinx.coroutines.launch
@@ -152,7 +152,7 @@ private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
 
 private val chartColors: List<Color> = listOf(
-    Color(0xFF6750A4),
+    Color(0xFF00A651),
     Color(0xFF006A6A),
     Color(0xFF8C4A00),
     Color(0xFFB3261E),
@@ -210,10 +210,8 @@ private fun categoryTint(category: String, dark: Boolean = false): Color {
 fun MoneyTrackerApp(
     viewModel: MoneyViewModel = viewModel(),
     session: SessionViewModel = viewModel(),
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
-    onThemeModeChange: (ThemeMode) -> Unit = {},
-    theme: AppTheme = AppTheme.PLUM,
-    onThemeChange: (AppTheme) -> Unit = {}
+    themeMode: ThemeMode = ThemeMode.DARK,
+    onThemeModeChange: (ThemeMode) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -393,26 +391,23 @@ fun MoneyTrackerApp(
                     }
                     Box {
                         IconButton(onClick = { themeMenuExpanded = true }) {
-                            Icon(Icons.Filled.DarkMode, contentDescription = "Theme")
+                            // Maya glow-up (v2.97): sun in white mode, moon in dark.
+                            Icon(
+                                if (themeMode == ThemeMode.LIGHT) Icons.Filled.LightMode
+                                else Icons.Filled.DarkMode,
+                                contentDescription = "Theme"
+                            )
                         }
                         DropdownMenu(
                             expanded = themeMenuExpanded,
                             onDismissRequest = { themeMenuExpanded = false }
                         ) {
+                            // Maya glow-up (v2.97): exactly two looks.
                             DropdownMenuItem(
-                                text = { Text("System default") },
-                                leadingIcon = {
-                                    if (themeMode == ThemeMode.SYSTEM) Icon(Icons.Filled.Check, contentDescription = null)
-                                },
-                                onClick = {
-                                    onThemeModeChange(ThemeMode.SYSTEM)
-                                    themeMenuExpanded = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Light") },
+                                text = { Text("White") },
                                 leadingIcon = {
                                     if (themeMode == ThemeMode.LIGHT) Icon(Icons.Filled.Check, contentDescription = null)
+                                    else Icon(Icons.Filled.LightMode, contentDescription = null)
                                 },
                                 onClick = {
                                     onThemeModeChange(ThemeMode.LIGHT)
@@ -420,46 +415,16 @@ fun MoneyTrackerApp(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Dark") },
+                                text = { Text("Dark AMOLED") },
                                 leadingIcon = {
                                     if (themeMode == ThemeMode.DARK) Icon(Icons.Filled.Check, contentDescription = null)
+                                    else Icon(Icons.Filled.DarkMode, contentDescription = null)
                                 },
                                 onClick = {
                                     onThemeModeChange(ThemeMode.DARK)
                                     themeMenuExpanded = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("AMOLED black") },
-                                leadingIcon = {
-                                    if (themeMode == ThemeMode.AMOLED) Icon(Icons.Filled.Check, contentDescription = null)
-                                },
-                                onClick = {
-                                    onThemeModeChange(ThemeMode.AMOLED)
-                                    themeMenuExpanded = false
-                                }
-                            )
-                            HorizontalDivider()
-                            AppTheme.entries.forEach { appTheme ->
-                                DropdownMenuItem(
-                                    text = { Text(appTheme.displayName) },
-                                    leadingIcon = {
-                                        if (theme == appTheme) {
-                                            Icon(Icons.Filled.Check, contentDescription = null)
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(16.dp)
-                                                    .background(appTheme.dotColor, CircleShape)
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        onThemeChange(appTheme)
-                                        themeMenuExpanded = false
-                                    }
-                                )
-                            }
                         }
                     }
                     IconButton(onClick = { showAccountDialog = true }) {
@@ -1214,11 +1179,11 @@ private fun Dashboard(
                         val balanceStyle = when {
                             balanceStr.length > 16 -> MaterialTheme.typography.titleLarge
                             balanceStr.length > 11 -> MaterialTheme.typography.headlineMedium
-                            else -> MaterialTheme.typography.displaySmall
+                            else -> MaterialTheme.typography.displayMedium
                         }
                         Text(
                             balanceStr,
-                            style = balanceStyle,
+                            style = balanceStyle.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimary,
                             maxLines = 1,
@@ -1459,7 +1424,7 @@ private fun Dashboard(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .background(
-                                            categoryTint(t.category, isSystemInDarkTheme()).copy(alpha = 0.15f),
+                                            categoryTint(t.category, isAppDarkTheme()).copy(alpha = 0.15f),
                                             RoundedCornerShape(12.dp)
                                         )
                                 ) {
@@ -1583,7 +1548,7 @@ private fun CategoryDonut(
     // Slice colors = category identity (same tints as the transaction
     // chips) so Food is orange everywhere — not rank-purple in the donut.
     val slices = sorted.take(5).map { e ->
-        Triple(e.key, e.value, categoryTint(e.key, isSystemInDarkTheme()))
+        Triple(e.key, e.value, categoryTint(e.key, isAppDarkTheme()))
     } + (sorted.drop(5).sumOf { it.value }.takeIf { it > 0 }?.let {
         listOf(Triple("Rest", it, Color(0xFF9E9E9E)))
     } ?: emptyList())
@@ -2013,7 +1978,7 @@ private fun TransactionRow(
                 modifier = Modifier
                     .size(44.dp)
                     .background(
-                        categoryTint(transaction.category, isSystemInDarkTheme()).copy(alpha = 0.15f),
+                        categoryTint(transaction.category, isAppDarkTheme()).copy(alpha = 0.15f),
                         RoundedCornerShape(14.dp)
                     )
             ) {
@@ -2049,6 +2014,7 @@ private fun TransactionRow(
             }
             Text(
                 (if (transaction.type == TYPE_TRANSFER_OUT || transaction.type == TYPE_REPAY || transaction.type == TYPE_REPAY_SAV) "−" else if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) "+" else "") + money(transaction.amountCentavos),
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
                 color = if (transaction.type == TYPE_INCOME || transaction.type == TYPE_TRANSFER_IN || transaction.type == TYPE_LOAN) {
                     incomeColor()
