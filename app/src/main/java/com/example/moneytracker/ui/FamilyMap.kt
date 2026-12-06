@@ -20,6 +20,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -761,6 +765,12 @@ fun FamilyMap(
     var trafficOn by remember { mutableStateOf(false) }
     var memberRoute by remember { mutableStateOf<CommuteRoute?>(null) }
     var trafficName by remember { mutableStateOf("") }
+    // Follow-trip (v2.89): live member → saved-place route, auto-refreshed.
+    var followUid by remember { mutableStateOf<String?>(null) }
+    var followDest by remember { mutableStateOf<Place?>(null) }
+    var followRoute by remember { mutableStateOf<CommuteRoute?>(null) }
+    var followName by remember { mutableStateOf("") }
+    var showFollowPicker by remember { mutableStateOf(false) }
     LaunchedEffect(trafficOn, focusSeq, places) {
         if (!trafficOn) {
             memberRoute = null
@@ -784,6 +794,49 @@ fun FamilyMap(
                 }
             }
             delay(180_000L)
+        }
+    }
+
+    // Follow-trip loop (v2.89): refetch every 60 s from the member's LIVE spot
+    // when they've moved 75 m+ (or 3 min stale) — the line shrinks as they go.
+    // Auto-stops inside the destination circle. ~1 TomTom call/min while live.
+    val latestLocations by rememberUpdatedState(locations)
+    LaunchedEffect(followUid, followDest) {
+        val uid = followUid
+        val dest = followDest
+        if (uid == null || dest == null) {
+            followRoute = null
+            return@LaunchedEffect
+        }
+        var lastLat = Double.NaN
+        var lastLng = Double.NaN
+        var lastAt = 0L
+        while (true) {
+            val live = latestLocations[uid]
+            val key = getTomTomKey(context)
+            if (live != null && key.isNotBlank() && !offlineMode) {
+                val toDest = GeoPoint(live.lat, live.lng)
+                    .distanceToAsDouble(GeoPoint(dest.lat, dest.lng))
+                if (toDest <= dest.radius) {
+                    Toast.makeText(context, "🎉 $followName arrived at ${dest.name}", Toast.LENGTH_LONG).show()
+                    followRoute = null
+                    followUid = null
+                    followDest = null
+                } else {
+                    val moved = if (lastLat.isNaN()) Double.MAX_VALUE
+                    else GeoPoint(lastLat, lastLng).distanceToAsDouble(GeoPoint(live.lat, live.lng))
+                    val now = System.currentTimeMillis()
+                    if (followRoute == null || moved > 75 || now - lastAt > 180_000L) {
+                        fetchCommuteRoute(live.lat, live.lng, dest.lat, dest.lng, key, "→ ${dest.name}")?.let {
+                            followRoute = it
+                            lastLat = live.lat
+                            lastLng = live.lng
+                            lastAt = now
+                        }
+                    }
+                }
+            }
+            delay(60_000L)
         }
     }
 
@@ -1041,6 +1094,35 @@ fun FamilyMap(
                         })
                     }
                 }
+                // Follow-trip line (v2.89): green base + same jam overlays.
+                val followPts = followRoute?.points ?: emptyList()
+                if (followPts.size >= 2) {
+                    map.overlays.add(Polyline().apply {
+                        setPoints(followPts)
+                        outlinePaint.color = android.graphics.Color.WHITE
+                        outlinePaint.strokeWidth = 14f
+                    })
+                    map.overlays.add(Polyline().apply {
+                        setPoints(followPts)
+                        outlinePaint.color = 0xFF2E7D32.toInt()
+                        outlinePaint.strokeWidth = 8f
+                    })
+                    for (sec in followRoute?.sections ?: emptyList()) {
+                        val a = sec.fromIdx.coerceIn(0, followPts.size - 1)
+                        val b = sec.toIdx.coerceIn(0, followPts.size - 1)
+                        if (b - a < 1) continue
+                        map.overlays.add(Polyline().apply {
+                            setPoints(followPts.subList(a, b + 1))
+                            outlinePaint.color = when (sec.magnitude) {
+                                1 -> 0xFFFDD835.toInt()
+                                2 -> 0xFFFB8C00.toInt()
+                                3 -> 0xFFE53935.toInt()
+                                else -> 0xFF9E9E9E.toInt()
+                            }
+                            outlinePaint.strokeWidth = 8f
+                        })
+                    }
+                }
                 map.invalidate()
                 if (focusSeq != lastFocusSeq) {
                     lastFocusSeq = focusSeq
@@ -1149,6 +1231,30 @@ fun FamilyMap(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
+            // Follow-trip button (v2.89): tap a member pin first, then follow.
+            val fUid = focus?.uid
+            if (fUid != null && followDest == null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    tonalElevation = 4.dp,
+                    modifier = Modifier.clickable {
+                        if (getTomTomKey(context).isBlank()) {
+                            Toast.makeText(context, "Add your free TomTom key in Account settings", Toast.LENGTH_LONG).show()
+                        } else if (places.isEmpty()) {
+                            Toast.makeText(context, "Add a place in the Places tab first", Toast.LENGTH_LONG).show()
+                        } else {
+                            showFollowPicker = true
+                        }
+                    }
+                ) {
+                    Text(
+                        "🧭 Follow",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
             }
             // Live commute chip: tap to fit the whole route.
             val commuteRoute = commute
@@ -1218,6 +1324,43 @@ fun FamilyMap(
                     }
                 }
             }
+            // Follow-trip chip (v2.89): tap to fit, ✕ to stop.
+            val fRoute = followRoute
+            val fDest = followDest
+            if (fRoute != null && fDest != null && fRoute.points.size >= 2) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                        tonalElevation = 4.dp,
+                        modifier = Modifier.clickable {
+                            mapRef?.let { fitAll(it, fRoute.points) }
+                        }
+                    ) {
+                        Text(
+                            "🧭 $followName → ${fDest.name} · ${fmtRouteDist(fRoute.distanceM)} · ~${fmtRouteTime(fRoute.liveSec)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        tonalElevation = 4.dp,
+                        modifier = Modifier.clickable {
+                            followRoute = null
+                            followUid = null
+                            followDest = null
+                        }
+                    ) {
+                        Text(
+                            "✕",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
         }
         // Required basemap attribution.
         Text(
@@ -1227,6 +1370,42 @@ fun FamilyMap(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(12.dp)
+        )
+    }
+
+    // Follow-trip place picker (v2.89): saved places only.
+    if (showFollowPicker) {
+        val fUid2 = focus?.uid
+        AlertDialog(
+            onDismissRequest = { showFollowPicker = false },
+            title = { Text("Follow to where?") },
+            text = {
+                Column {
+                    val fName = fUid2?.let { names[it]?.takeIf { n -> n.isNotBlank() } }
+                        ?: focus?.name?.takeIf { it.isNotBlank() } ?: "Family"
+                    Text("Member: $fName", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    places.forEach { place ->
+                        TextButton(
+                            onClick = {
+                                if (fUid2 != null) {
+                                    followUid = fUid2
+                                    followRoute = null
+                                    followDest = place
+                                    followName = fName.split(" ").first().take(12)
+                                }
+                                showFollowPicker = false
+                            }
+                        ) {
+                            Text("📍 ${place.name}")
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showFollowPicker = false }) { Text("Cancel") }
+            }
         )
     }
 
