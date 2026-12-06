@@ -16,6 +16,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
@@ -164,6 +165,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import androidx.compose.ui.text.TextStyle
 import kotlin.math.roundToLong
+import androidx.compose.ui.semantics.Role
 
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
@@ -965,7 +967,7 @@ private fun MoneySection(
         Box(modifier = Modifier.weight(1f)) {
             AnimatedContent(
                 targetState = moneySubTab,
-                transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) },
+                transitionSpec = { (fadeIn(tween(250)) togetherWith fadeOut(tween(250))).using(SizeTransform(clip = false)) },
                 label = "moneyTab"
             ) { tab ->
             if (tab == 0) {
@@ -1020,6 +1022,8 @@ private fun Dashboard(
     val savingsLoaded by FamilySync.savingsLoaded.collectAsState()
     val loanableLoaded by FamilySync.loanableLoaded.collectAsState()
     val loanedLoaded by FamilySync.loanedLoaded.collectAsState()
+    var heroTab by rememberSaveable { mutableIntStateOf(0) } // 0 Balance, 1 Savings, 2 Credits
+    var hidden by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1092,19 +1096,17 @@ private fun Dashboard(
             }
         }
         item {
-            var heroTab by rememberSaveable { mutableIntStateOf(0) } // 0 Balance, 1 Savings, 2 Credits
-            var hidden by rememberSaveable { mutableStateOf(false) }
             var monthMenu by remember { mutableStateOf(false) }
             EnterIn(60) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     MayaPills(
                         options = listOf("Balance", "Savings", "Credits"),
                         selected = heroTab,
-                        onSelect = { heroTab = it }
+                        onSelect = { heroTab = it; monthMenu = false }
                     )
                     AnimatedContent(
                         targetState = heroTab,
-                        transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) },
+                        transitionSpec = { (fadeIn(tween(250)) togetherWith fadeOut(tween(250))).using(SizeTransform(clip = false)) },
                         label = "heroTab"
                     ) { tab ->
                         if (tab == 0) {
@@ -1242,13 +1244,10 @@ private fun Dashboard(
                                     if (budgetAmt != null && budgetAmt > 0) {
                                         Spacer(Modifier.height(8.dp))
                                         val budgetFrac = (state.expenses.toFloat() / budgetAmt.toFloat()).coerceIn(0f, 1f)
-                                        val animBudget by animateFloatAsState(
-                                            targetValue = budgetFrac,
-                                            animationSpec = tween(600),
-                                            label = "budgetBar"
-                                        )
+                                        val budgetAnim = remember { Animatable(0f) }
+                                        LaunchedEffect(budgetFrac) { budgetAnim.animateTo(budgetFrac, tween(600)) }
                                         LinearProgressIndicator(
-                                            progress = { animBudget },
+                                            progress = { budgetAnim.value },
                                             modifier = Modifier.fillMaxWidth(),
                                             color = MaterialTheme.colorScheme.onPrimary,
                                             trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.3f)
@@ -1323,7 +1322,8 @@ private fun Dashboard(
                     CategoryDonut(
                         expenses = state.categoryExpenses,
                         budgets = state.catBudgets,
-                        centerSub = state.month.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.US))
+                        centerSub = state.month.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)),
+                        hidden = hidden
                     )
                 }
             }
@@ -1345,11 +1345,10 @@ private fun Dashboard(
                     } else {
                         val maxSpent = byMember.maxOf { it.value }.coerceAtLeast(1L)
                         byMember.forEachIndexed { index, (name, amount) ->
-                            val barFrac by animateFloatAsState(
-                                targetValue = amount.toFloat() / maxSpent.toFloat(),
-                                animationSpec = tween(700),
-                                label = "famBar"
-                            )
+                            val barAnim = remember { Animatable(0f) }
+                            LaunchedEffect(amount) {
+                                barAnim.animateTo(amount.toFloat() / maxSpent.toFloat(), tween(700))
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1358,11 +1357,11 @@ private fun Dashboard(
                                     if (name.isBlank() || name == mine) "You" else name,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text(money(amount), fontWeight = FontWeight.SemiBold)
+                                Text(if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else money(amount), fontWeight = FontWeight.SemiBold)
                             }
                             Spacer(Modifier.height(4.dp))
                             LinearProgressIndicator(
-                                progress = { barFrac },
+                                progress = { barAnim.value },
                                 modifier = Modifier.fillMaxWidth(),
                                 color = chartColors[index % chartColors.size]
                             )
@@ -1427,7 +1426,7 @@ private fun Dashboard(
                                     )
                                 }
                                 Text(
-                                    (if (isIn) "+" else "−") + money(t.amountCentavos),
+                                    (if (isIn) "+" else "−") + if (hidden) "\u2022\u2022\u2022\u2022\u2022\u2022" else money(t.amountCentavos),
                                     fontWeight = FontWeight.Bold,
                                     color = if (isIn) {
                                         incomeColor()
@@ -1511,9 +1510,13 @@ private fun CountUpMoney(
     color: Color
 ) {
     val anim = remember { Animatable(0f) }
-    LaunchedEffect(centavos) { anim.animateTo(centavos.toFloat(), tween(600)) }
+    var settled by remember(centavos) { mutableStateOf(false) }
+    LaunchedEffect(centavos) {
+        anim.animateTo(centavos.toFloat(), tween(600))
+        settled = true
+    }
     Text(
-        if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else money(anim.value.roundToLong()),
+        if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else if (settled) money(centavos) else money(anim.value.roundToLong()),
         style = style.copy(fontFeatureSettings = "tnum"),
         fontWeight = FontWeight.Bold,
         color = color,
@@ -1762,7 +1765,7 @@ private fun ActionTile(
                 scaleY = scale
             }
             .clip(RoundedCornerShape(16.dp))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(vertical = 6.dp)
     ) {
         Box(
@@ -1781,7 +1784,8 @@ private fun ActionTile(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1860,7 +1864,8 @@ private fun donutPct(amount: Long, total: Long): String {
 private fun CategoryDonut(
     expenses: Map<String, Long>,
     budgets: Map<String, Long> = emptyMap(),
-    centerSub: String = ""
+    centerSub: String = "",
+    hidden: Boolean = false
 ) {
     val positive = expenses.filterValues { it > 0 }
     if (positive.isEmpty()) {
@@ -1876,6 +1881,11 @@ private fun CategoryDonut(
     } + (sorted.drop(5).sumOf { it.value }.takeIf { it > 0 }?.let {
         listOf(Triple("Rest", it, Color(0xFF9E9E9E)))
     } ?: emptyList())
+    val sweepAnim = remember { Animatable(0f) }
+    LaunchedEffect(total) {
+        sweepAnim.snapTo(0f)
+        sweepAnim.animateTo(1f, tween(900))
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1886,8 +1896,6 @@ private fun CategoryDonut(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Box(contentAlignment = Alignment.Center) {
-            val sweepAnim = remember { Animatable(0f) }
-            LaunchedEffect(total) { sweepAnim.animateTo(1f, tween(900)) }
             Canvas(modifier = Modifier.size(150.dp)) {
                 var start = -90f
                 slices.forEach { (_, amount, color) ->
@@ -1906,7 +1914,7 @@ private fun CategoryDonut(
                 // Compact amount: full "₱12,345.67" is wider than the hole
                 // once spend passes ~₱999 and would spill over the ring.
                 Text(
-                    moneyCompact(total),
+                    if (hidden) "\u20B1 \u2022\u2022" else moneyCompact(total),
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1943,13 +1951,13 @@ private fun CategoryDonut(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            donutPct(amount, total),
+                            if (hidden) "\u2022\u2022%" else donutPct(amount, total),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Text(
-                        if (cap != null && cap > 0) "${money(amount)} / ${money(cap)}" else money(amount),
+                        if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else if (cap != null && cap > 0) "${money(amount)} / ${money(cap)}" else money(amount),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (over) {
                             MaterialTheme.colorScheme.error
@@ -1969,7 +1977,7 @@ private fun CategoryDonut(
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(progress.coerceAtLeast(0.05f))
+                                .fillMaxWidth((progress.coerceAtLeast(0.05f)) * sweepAnim.value)
                                 .height(6.dp)
                                 .background(
                                     color = if (over) {
