@@ -130,6 +130,7 @@ fun FamilyScreen(session: SessionViewModel) {
     var placeRadius by remember { mutableIntStateOf(200) }
     var placeSaving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var buzzCooldowns by remember { mutableStateOf(mapOf<String, Long>()) }
     var wakeTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var wakeSound by remember { mutableStateOf("siren") }
     var wakeForce by remember { mutableStateOf(false) }
@@ -439,6 +440,24 @@ fun FamilyScreen(session: SessionViewModel) {
                             wakeTarget = uid to name
                         }
                     },
+                    onBuzz = { uid, name ->
+                        // Buzz cooldown (v2.90): 30 s per member, no spam cannons.
+                        val now = System.currentTimeMillis()
+                        val last = buzzCooldowns[uid] ?: 0L
+                        if (now - last < 30_000L) {
+                            Toast.makeText(context, "Buzz cooling down…", Toast.LENGTH_SHORT).show()
+                        } else {
+                            buzzCooldowns = buzzCooldowns + (uid to now)
+                            scope.launch {
+                                val ok = FamilySync.sendBuzz(uid)
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "Buzzed $name 📳" else "Buzz failed — check connection",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    },
                     onCheckin = { text ->
                         scope.launch {
                             val ok = FamilySync.sendCheckin(text)
@@ -743,6 +762,7 @@ private fun MembersList(
     blastingUid: String?,
     onCheckin: (String) -> Unit,
     onWake: (String, String) -> Unit,
+    onBuzz: (String, String) -> Unit,
     onFocus: (String) -> Unit,
     onRename: (String) -> Unit
 ) {
@@ -799,6 +819,7 @@ private fun MembersList(
                     showWake = uid != myUid,
                     blasting = uid == blastingUid,
                     onWake = { onWake(uid, displayName) },
+                    onBuzz = { onBuzz(uid, displayName) },
                     onFocus = { onFocus(uid) },
                     canRename = uid == myUid,
                     onRename = { onRename(displayName) }
@@ -819,6 +840,7 @@ private fun MemberRow(
     showWake: Boolean,
     blasting: Boolean,
     onWake: () -> Unit,
+    onBuzz: () -> Unit,
     onFocus: () -> Unit,
     canRename: Boolean,
     onRename: () -> Unit
@@ -920,6 +942,10 @@ private fun MemberRow(
             if (showWake) {
                 TextButton(onClick = onWake) {
                     Text(if (blasting) "⏹" else "⏰")
+                }
+                // Buzz (v2.90): gentle vibrate nudge beside the siren.
+                TextButton(onClick = onBuzz) {
+                    Text("📳")
                 }
             }
             if (location != null) {

@@ -211,6 +211,7 @@ object FamilySync {
     private const val KEY_LAST_POLL = "last_poll_at"
     private const val KEY_LAST_EVENTN = "last_event_notif_day"
     private const val KEY_ALARM_DONE = "alarm_done_id"
+    private const val KEY_BUZZ_DONE = "buzz_done_id"
     private const val KEY_LAST_FAMILY = "last_family_code"
 
     private lateinit var app: Application
@@ -921,6 +922,53 @@ object FamilySync {
         }
     }
 
+    /** Buzz receiver (v2.90): latest fresh buzz → vibrate + heads-up, never a siren. */
+    private fun handleBuzzDocs(docs: List<DocumentSnapshot>, meUid: String?, now: Long) {
+        val buzz = docs.mapNotNull { d ->
+            val data = d.data ?: return@mapNotNull null
+            val at = (data["at"] as? Number)?.toLong() ?: 0L
+            if (now - at > 2 * 60_000L) return@mapNotNull null
+            Triple(d.id, (data["fromName"] as? String).orEmpty(), (data["fromUid"] as? String).orEmpty()) to at
+        }.maxByOrNull { it.second }?.first ?: return
+        val (id, fromName, fromUid) = buzz
+        if (fromUid == meUid || fromUid.isEmpty()) return
+        if (prefs().getString(KEY_BUZZ_DONE, null) == id) return
+        prefs().edit().putString(KEY_BUZZ_DONE, id).apply()
+        showBuzzNotification(fromName.ifBlank { "Family" })
+        runCatching { alarmsCol().document(id).delete() }
+    }
+
+    private fun showBuzzNotification(name: String) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    "buzz",
+                    "Family buzz",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 200, 120, 200)
+                }
+            )
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                app, 3, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(app, "buzz")
+                .setContentTitle("📳 Buzz from $name")
+                .setContentText("Tap to open the family map.")
+                .setSmallIcon(com.example.moneytracker.R.drawable.ic_notif_pin)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+            manager.notify(System.currentTimeMillis().toInt(), notification)
+        }
+    }
+
     private fun showSosNotification(name: String) {
         runCatching {
             val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -1442,6 +1490,25 @@ object FamilySync {
                     "fromName" to ownerName(),
                     "sound" to sound,
                     "force" to forceEater,
+                    "at" to System.currentTimeMillis()
+                )
+            ).await()
+        }.isSuccess
+    }
+
+    /** Buzz (v2.90): gentle vibrate nudge — same alarms pipe, sound="buzz". */
+    suspend fun sendBuzz(toUid: String): Boolean {
+        if (!ready()) return false
+        val uid = currentUid() ?: return false
+        if (toUid == uid) return false
+        return runCatching {
+            alarmsCol().add(
+                mapOf(
+                    "toUid" to toUid,
+                    "fromUid" to uid,
+                    "fromName" to ownerName(),
+                    "sound" to "buzz",
+                    "force" to false,
                     "at" to System.currentTimeMillis()
                 )
             ).await()
@@ -2211,7 +2278,11 @@ object FamilySync {
                 if (snap == null) return@addSnapshotListener
                 pruneOldDocs(snap.documents, 1)
                 val now = System.currentTimeMillis()
-                val best = snap.documents.mapNotNull { d ->
+                // Buzz docs ride the alarms pipe (v2.90) but never blast.
+                val buzzDocs = snap.documents.filter { (it.data?.get("sound") as? String) == "buzz" }
+                val alarmDocs = snap.documents.filter { (it.data?.get("sound") as? String) != "buzz" }
+                handleBuzzDocs(buzzDocs, meUid, now)
+                val best = alarmDocs.mapNotNull { d ->
                     val data = d.data ?: return@mapNotNull null
                     val at = (data["at"] as? Number)?.toLong() ?: 0L
                     if (now - at > 10 * 60_000L) return@mapNotNull null
