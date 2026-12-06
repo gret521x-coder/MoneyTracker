@@ -5,12 +5,24 @@ package com.example.moneytracker.ui
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -147,6 +159,8 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.compose.ui.text.TextStyle
+import kotlin.math.roundToLong
 
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
@@ -939,28 +953,19 @@ private fun MoneySection(
 ) {
     var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        MayaPills(
+            options = listOf("Overview", "Transactions", "Bills"),
+            selected = moneySubTab,
+            onSelect = { moneySubTab = it },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            FilterChip(
-                selected = moneySubTab == 0,
-                onClick = { moneySubTab = 0 },
-                label = { Text("Overview") }
-            )
-            FilterChip(
-                selected = moneySubTab == 1,
-                onClick = { moneySubTab = 1 },
-                label = { Text("Transactions") }
-            )
-            FilterChip(
-                selected = moneySubTab == 2,
-                onClick = { moneySubTab = 2 },
-                label = { Text("Bills") }
-            )
-        }
+        )
         Box(modifier = Modifier.weight(1f)) {
-            if (moneySubTab == 0) {
+            AnimatedContent(
+                targetState = moneySubTab,
+                transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) },
+                label = "moneyTab"
+            ) { tab ->
+            if (tab == 0) {
                 Dashboard(
                     state = state,
                     onShiftMonth = onShiftMonth,
@@ -968,6 +973,7 @@ private fun MoneySection(
                     payday = payday,
                     onSetPayday = onSetPayday,
                     onViewAll = { moneySubTab = 1 },
+                    onViewBills = { moneySubTab = 2 },
                     onAdd = onAdd,
                     savings = savings,
                     onEditSavings = onEditSavings,
@@ -976,7 +982,7 @@ private fun MoneySection(
                     loaned = loaned,
                     onEditLoanable = onEditLoanable
                 )
-            } else if (moneySubTab == 1) {
+            } else if (tab == 1) {
                 History(
                     state = state,
                     onEdit = onEdit,
@@ -985,6 +991,7 @@ private fun MoneySection(
                 )
             } else {
                 BillsPanel(onPay = onPayBill, onTopUp = onTopUpBill)
+            }
             }
         }
     }
@@ -998,6 +1005,7 @@ private fun Dashboard(
     payday: PaydayStatus?,
     onSetPayday: () -> Unit,
     onViewAll: () -> Unit,
+    onViewBills: () -> Unit,
     onAdd: () -> Unit,
     savings: Long,
     onEditSavings: () -> Unit,
@@ -1081,251 +1089,217 @@ private fun Dashboard(
             }
         }
         item {
+            var heroTab by rememberSaveable { mutableIntStateOf(0) } // 0 Balance, 1 Savings, 2 Credits
+            var hidden by rememberSaveable { mutableStateOf(false) }
             var monthMenu by remember { mutableStateOf(false) }
-            Card(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primary,
-                                        MaterialTheme.colorScheme.tertiary
-                                    )
-                                )
-                            )
+            EnterIn(60) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MayaPills(
+                        options = listOf("Balance", "Savings", "Credits"),
+                        selected = heroTab,
+                        onSelect = { heroTab = it }
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(120.dp)
-                            .align(Alignment.TopEnd)
-                            .background(
-                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.12f),
-                                CircleShape
-                            )
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(80.dp)
-                            .align(Alignment.BottomStart)
-                            .background(
-                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.10f),
-                                CircleShape
-                            )
-                    )
-                    Column(Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Available Balance",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Box {
-                                TextButton(onClick = { monthMenu = true }) {
-                                    Text(
-                                        state.month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)),
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Icon(
-                                        Icons.Filled.ArrowDropDown,
-                                        contentDescription = "Change month",
-                                        tint = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = monthMenu,
-                                    onDismissRequest = { monthMenu = false }
-                                ) {
-                                    val now = YearMonth.now()
-                                    DropdownMenuItem(
-                                        text = { Text("This month") },
-                                        onClick = {
-                                            monthMenu = false
-                                            onShiftMonth(ChronoUnit.MONTHS.between(state.month, now))
-                                        }
-                                    )
-                                    for (i in 0..11) {
-                                        val m = now.minusMonths(i.toLong())
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    m.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US))
+                    AnimatedContent(
+                        targetState = heroTab,
+                        transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) },
+                        label = "heroTab"
+                    ) { tab ->
+                        if (tab == 0) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(
+                                                        MaterialTheme.colorScheme.primary,
+                                                        MaterialTheme.colorScheme.tertiary
+                                                    )
                                                 )
-                                            },
-                                            leadingIcon = {
-                                                if (m == state.month) {
-                                                    Icon(Icons.Filled.Check, contentDescription = null)
-                                                }
-                                            },
-                                            onClick = {
-                                                monthMenu = false
-                                                onShiftMonth(ChronoUnit.MONTHS.between(state.month, m))
+                                            )
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(120.dp)
+                                            .align(Alignment.TopEnd)
+                                            .background(
+                                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.12f),
+                                                CircleShape
+                                            )
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(80.dp)
+                                            .align(Alignment.BottomStart)
+                                            .background(
+                                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.10f),
+                                                CircleShape
+                                            )
+                                    )
+                                    Column(Modifier.padding(16.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "Available Balance",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            IconButton(
+                                                onClick = { hidden = !hidden },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(
+                                                    if (hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                                    contentDescription = if (hidden) "Show balance" else "Hide balance",
+                                                    tint = MaterialTheme.colorScheme.onPrimary
+                                                )
                                             }
+                                            Box {
+                                                TextButton(onClick = { monthMenu = true }) {
+                                                    Text(
+                                                        state.month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)),
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Icon(
+                                                        Icons.Filled.ArrowDropDown,
+                                                        contentDescription = "Change month",
+                                                        tint = MaterialTheme.colorScheme.onPrimary
+                                                    )
+                                                }
+                                                DropdownMenu(
+                                                    expanded = monthMenu,
+                                                    onDismissRequest = { monthMenu = false }
+                                                ) {
+                                                    val now = YearMonth.now()
+                                                    DropdownMenuItem(
+                                                        text = { Text("This month") },
+                                                        onClick = {
+                                                            monthMenu = false
+                                                            onShiftMonth(ChronoUnit.MONTHS.between(state.month, now))
+                                                        }
+                                                    )
+                                                    for (i in 0..11) {
+                                                        val m = now.minusMonths(i.toLong())
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Text(
+                                                                    m.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US))
+                                                                )
+                                                            },
+                                                            leadingIcon = {
+                                                                if (m == state.month) {
+                                                                    Icon(Icons.Filled.Check, contentDescription = null)
+                                                                }
+                                                            },
+                                                            onClick = {
+                                                                monthMenu = false
+                                                                onShiftMonth(ChronoUnit.MONTHS.between(state.month, m))
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        // Long figures step down a size instead of clipping.
+                                        val balanceStr = if (hidden) "₱ •" else money(state.balance)
+                                        val balanceStyle = when {
+                                            balanceStr.length > 16 -> MaterialTheme.typography.titleLarge
+                                            balanceStr.length > 11 -> MaterialTheme.typography.headlineMedium
+                                            else -> MaterialTheme.typography.displayMedium
+                                        }
+                                        CountUpMoney(
+                                            centavos = state.balance,
+                                            hidden = hidden,
+                                            style = balanceStyle,
+                                            color = MaterialTheme.colorScheme.onPrimary
                                         )
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        BalancePanel(
+                                            arrow = "▲",
+                                            label = "Income",
+                                            amount = if (hidden) "••••••" else money(state.income),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        BalancePanel(
+                                            arrow = "▼",
+                                            label = "Expenses",
+                                            amount = if (hidden) "••••••" else money(state.expenses),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    val budgetAmt = state.budget
+                                    if (budgetAmt != null && budgetAmt > 0) {
+                                        Spacer(Modifier.height(8.dp))
+                                        val budgetFrac = (state.expenses.toFloat() / budgetAmt.toFloat()).coerceIn(0f, 1f)
+                                        val animBudget by animateFloatAsState(
+                                            targetValue = budgetFrac,
+                                            animationSpec = tween(600),
+                                            label = "budgetBar"
+                                        )
+                                        LinearProgressIndicator(
+                                            progress = { animBudget },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.3f)
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            (if (hidden) "•••••• of ••••••" else "${money(state.expenses)} of ${money(budgetAmt)}") +
+                                                if (!hidden && state.expenses >= budgetAmt) " · over limit!" else "",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    } else {
+                                        Spacer(Modifier.height(4.dp))
+                                        TextButton(onClick = onSetBudget) {
+                                            Text("Set a spending limit →", color = MaterialTheme.colorScheme.onPrimary)
+                                        }
+                                    }
                                     }
                                 }
                             }
-                        }
-                        // Long figures step down a size instead of clipping.
-                        val balanceStr = money(state.balance)
-                        val balanceStyle = when {
-                            balanceStr.length > 16 -> MaterialTheme.typography.titleLarge
-                            balanceStr.length > 11 -> MaterialTheme.typography.headlineMedium
-                            else -> MaterialTheme.typography.displayMedium
-                        }
-                        Text(
-                            balanceStr,
-                            style = balanceStyle.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        BalancePanel(
-                            arrow = "▲",
-                            label = "Income",
-                            amount = money(state.income),
-                            modifier = Modifier.weight(1f)
-                        )
-                        BalancePanel(
-                            arrow = "▼",
-                            label = "Expenses",
-                            amount = money(state.expenses),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    val budgetAmt = state.budget
-                    if (budgetAmt != null && budgetAmt > 0) {
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { (state.expenses.toFloat() / budgetAmt.toFloat()).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.3f)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "${money(state.expenses)} of ${money(budgetAmt)}" +
-                                if (state.expenses >= budgetAmt) " · over limit!" else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    } else {
-                        Spacer(Modifier.height(4.dp))
-                        TextButton(onClick = onSetBudget) {
-                            Text("Set a spending limit →", color = MaterialTheme.colorScheme.onPrimary)
-                        }
-                    }
-                    }
-                }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        "💰 Pots & Loans",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { onEditSavings() }
-                        ) {
-                            Text(
-                                "Savings",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        } else if (tab == 1) {
+                            PotHeroCard(
+                                savings = savings,
+                                loaded = savingsLoaded,
+                                hidden = hidden,
+                                onToggleHidden = { hidden = !hidden },
+                                onEdit = onEditSavings
                             )
-                            Text(
-                                if (savingsLoaded) money(savings) else "···",
-                                fontWeight = FontWeight.Bold
+                        } else {
+                            CreditHeroCard(
+                                loanable = loanable,
+                                loanableLoaded = loanableLoaded,
+                                loaned = loaned,
+                                loanedLoaded = loanedLoaded,
+                                hidden = hidden,
+                                onToggleHidden = { hidden = !hidden },
+                                onEdit = onEditLoanable,
+                                onRepay = { onTransfer(3) }
                             )
-                        }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { onEditLoanable() }
-                        ) {
-                            Text(
-                                "Credits",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                if (loanableLoaded) money(loanable) else "···",
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            modifier = Modifier.clickable { onEditLoanable() }
-                        ) {
-                            Text(
-                                "Owed",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                if (loanedLoaded) money(loaned) else "···",
-                                fontWeight = FontWeight.Bold,
-                                color = if (loanedLoaded && loaned > 0) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { onTransfer(2) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp)
-                        ) {
-                            Text("🏦 Take", maxLines = 1, fontSize = 13.sp)
-                        }
-                        Button(
-                            onClick = { onTransfer(3) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp)
-                        ) {
-                            Text("💳 Repay", maxLines = 1, fontSize = 13.sp)
-                        }
-                        OutlinedButton(
-                            onClick = { onTransfer(0) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp)
-                        ) {
-                            Text("🔄 Transfer", maxLines = 1, fontSize = 13.sp)
                         }
                     }
                 }
             }
         }
         item {
-            Button(
-                onClick = onAdd,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Spacer(Modifier.width(4.dp))
-                Text("Add transaction")
+            EnterIn(140) {
+                QuickActions(
+                    onAdd = onAdd,
+                    onTransfer = onTransfer,
+                    onBills = onViewBills,
+                    onHistory = onViewAll,
+                    onBudget = onSetBudget,
+                    onPots = onEditSavings
+                )
             }
         }
         item {
@@ -1368,6 +1342,11 @@ private fun Dashboard(
                     } else {
                         val maxSpent = byMember.maxOf { it.value }.coerceAtLeast(1L)
                         byMember.forEachIndexed { index, (name, amount) ->
+                            val barFrac by animateFloatAsState(
+                                targetValue = amount.toFloat() / maxSpent.toFloat(),
+                                animationSpec = tween(700),
+                                label = "famBar"
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1380,7 +1359,7 @@ private fun Dashboard(
                             }
                             Spacer(Modifier.height(4.dp))
                             LinearProgressIndicator(
-                                progress = { amount.toFloat() / maxSpent.toFloat() },
+                                progress = { barFrac },
                                 modifier = Modifier.fillMaxWidth(),
                                 color = chartColors[index % chartColors.size]
                             )
@@ -1459,6 +1438,348 @@ private fun Dashboard(
                 }
             }
         }
+    }
+}
+
+/** Maya segmented pills (v2.97.1): one green pill on a soft track. */
+@Composable
+private fun MayaPills(
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                MaterialTheme.colorScheme.surfaceVariant,
+                RoundedCornerShape(28.dp)
+            )
+            .padding(4.dp)
+    ) {
+        options.forEachIndexed { i, label ->
+            val on = i == selected
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        if (on) MaterialTheme.colorScheme.primary else Color.Transparent
+                    )
+                    .clickable { onSelect(i) }
+                    .padding(vertical = 10.dp)
+            ) {
+                Text(
+                    label,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (on) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        }
+    }
+}
+
+/** Staggered entrance (v2.97.1): dashboard sections cascade in on first paint. */
+@Composable
+private fun EnterIn(delayMs: Int, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    AnimatedVisibility(
+        visible = shown,
+        enter = fadeIn(tween(450, delayMillis = delayMs)) +
+            slideInVertically(tween(450, delayMillis = delayMs)) { it / 4 }
+    ) {
+        content()
+    }
+}
+
+/** Count-up money (v2.97.1): hero figures roll instead of popping in. */
+@Composable
+private fun CountUpMoney(
+    centavos: Long,
+    hidden: Boolean,
+    style: TextStyle,
+    color: Color
+) {
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(centavos) { anim.animateTo(centavos.toFloat(), tween(600)) }
+    Text(
+        if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else money(anim.value.roundToLong()),
+        style = style.copy(fontFeatureSettings = "tnum"),
+        fontWeight = FontWeight.Bold,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+/** Pulsing dots while pots/credit load. */
+@Composable
+private fun LoadingDots(color: Color) {
+    val shimmer = rememberInfiniteTransition(label = "dots")
+    val alpha by shimmer.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "dotsAlpha"
+    )
+    Text(
+        "\u22EF",
+        style = MaterialTheme.typography.displayMedium,
+        fontWeight = FontWeight.Bold,
+        color = color.copy(alpha = alpha)
+    )
+}
+
+/** Savings hero (v2.97.1): same green shell as the balance hero. */
+@Composable
+private fun PotHeroCard(
+    savings: Long,
+    loaded: Boolean,
+    hidden: Boolean,
+    onToggleHidden: () -> Unit,
+    onEdit: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Box {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary,
+                                MaterialTheme.colorScheme.tertiary
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .size(120.dp)
+                    .align(Alignment.TopEnd)
+                    .background(
+                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.12f),
+                        CircleShape
+                    )
+            )
+            Column(Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Total Savings",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onToggleHidden,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            if (hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (hidden) "Show savings" else "Hide savings",
+                            tint = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                }
+                if (loaded) {
+                    CountUpMoney(
+                        centavos = savings,
+                        hidden = hidden,
+                        style = MaterialTheme.typography.displayMedium,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    LoadingDots(MaterialTheme.colorScheme.onPrimary)
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onEdit) {
+                    Text("Manage pots \u2192", color = MaterialTheme.colorScheme.onPrimary)
+                }
+            }
+        }
+    }
+}
+
+/** Credit hero (v2.97.1): available credit up top, owed + repay below. */
+@Composable
+private fun CreditHeroCard(
+    loanable: Long,
+    loanableLoaded: Boolean,
+    loaned: Long,
+    loanedLoaded: Boolean,
+    hidden: Boolean,
+    onToggleHidden: () -> Unit,
+    onEdit: () -> Unit,
+    onRepay: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Box {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary,
+                                MaterialTheme.colorScheme.tertiary
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .size(120.dp)
+                    .align(Alignment.TopEnd)
+                    .background(
+                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.12f),
+                        CircleShape
+                    )
+            )
+            Column(Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Available Credit",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onToggleHidden,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            if (hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (hidden) "Show credit" else "Hide credit",
+                            tint = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                }
+                if (loanableLoaded) {
+                    CountUpMoney(
+                        centavos = loanable,
+                        hidden = hidden,
+                        style = MaterialTheme.typography.displayMedium,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    LoadingDots(MaterialTheme.colorScheme.onPrimary)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (hidden || !loanedLoaded) {
+                            "Owed \u2022\u2022\u2022\u2022\u2022\u2022"
+                        } else {
+                            "Owed ${money(loaned)}"
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onEdit) {
+                        Text("Edit", color = MaterialTheme.colorScheme.onPrimary)
+                    )
+                    TextButton(onClick = onRepay) {
+                        Text("\uD83D\uDCB3 Repay \u2192", color = MaterialTheme.colorScheme.onPrimary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Maya quick-action grid (v2.97.1): every money move, one tap away. */
+@Composable
+private fun QuickActions(
+    onAdd: () -> Unit,
+    onTransfer: (Int) -> Unit,
+    onBills: () -> Unit,
+    onHistory: () -> Unit,
+    onBudget: () -> Unit,
+    onPots: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ActionTile("\u2795", "Add", Modifier.weight(1f), onAdd)
+                ActionTile("\uD83D\uDD04", "Transfer", Modifier.weight(1f)) { onTransfer(0) }
+                ActionTile("\uD83E\uDDFE", "Bills", Modifier.weight(1f), onBills)
+                ActionTile("\uD83C\uDFAF", "Budget", Modifier.weight(1f), onBudget)
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ActionTile("\uD83C\uDFE6", "Take", Modifier.weight(1f)) { onTransfer(2) }
+                ActionTile("\uD83D\uDCB3", "Repay", Modifier.weight(1f)) { onTransfer(3) }
+                ActionTile("\uD83D\uDCBE", "Pots", Modifier.weight(1f), onPots)
+                ActionTile("\uD83D\uDCDC", "History", Modifier.weight(1f), onHistory)
+            }
+        }
+    }
+}
+
+/** One grid tile with a press-bounce instead of a ripple. */
+@Composable
+private fun ActionTile(
+    emoji: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = tween(120),
+        label = "tilePress"
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(vertical = 6.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(52.dp)
+                .background(
+                    MaterialTheme.colorScheme.primaryContainer,
+                    RoundedCornerShape(18.dp)
+                )
+        ) {
+            Text(emoji, style = MaterialTheme.typography.titleLarge)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
     }
 }
 
@@ -1562,6 +1883,8 @@ private fun CategoryDonut(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Box(contentAlignment = Alignment.Center) {
+            val sweepAnim = remember { Animatable(0f) }
+            LaunchedEffect(total) { sweepAnim.animateTo(1f, tween(900)) }
             Canvas(modifier = Modifier.size(150.dp)) {
                 var start = -90f
                 slices.forEach { (_, amount, color) ->
@@ -1569,7 +1892,7 @@ private fun CategoryDonut(
                     drawArc(
                         color = color,
                         startAngle = start,
-                        sweepAngle = (sweep - 3f).coerceAtLeast(1f),
+                        sweepAngle = ((sweep - 3f).coerceAtLeast(1f)) * sweepAnim.value,
                         useCenter = false,
                         style = Stroke(width = 26.dp.toPx())
                     )
