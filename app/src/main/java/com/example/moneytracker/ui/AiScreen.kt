@@ -9,6 +9,7 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.moneytracker.ai.parseTransactions
+import com.example.moneytracker.ai.TxDraft
 import com.example.moneytracker.data.TransactionEntity
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
@@ -53,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -224,7 +226,7 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
     var shuffleSeed by remember { mutableStateOf(0) }
     val listState = rememberLazyListState()
 
-    var pendingImage by remember { mutableStateOf<Uri?>(null) }
+    var pendingImage by rememberSaveable { mutableStateOf<Uri?>(null) }
     val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pendingImage = uri
     }
@@ -234,6 +236,32 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
         keySaved = getApiKey(context).isNotBlank()
         if (!keySaved) showKeyDialog = true
         return keySaved
+    }
+
+    /** M2 (v2.92): map TxDrafts to entities, dropping rows already saved. */
+    fun toFresh(drafts: List<TxDraft>): List<TransactionEntity> = drafts.map { draft ->
+        TransactionEntity(
+            amountCentavos = draft.amountCentavos,
+            type = draft.type,
+            category = draft.category,
+            epochDay = LocalDate.now().minusDays(draft.daysAgo.toLong()).toEpochDay(),
+            note = draft.note
+        )
+    }.filter { d ->
+        state.allTransactions.none { t ->
+            t.type == d.type && t.amountCentavos == d.amountCentavos && t.epochDay == d.epochDay
+        }
+    }
+
+    /** M2 (v2.92): honest queue report — never promise forms that won't come. */
+    fun queueMsg(fresh: Int, skipped: Int, shared: Boolean): String {
+        val v = if (shared) "Shared receipt drafted" else "Drafted"
+        return when {
+            fresh == 0 -> "All $skipped already saved — nothing new. ✅"
+            fresh == 1 && skipped == 0 -> "$v it — check the form and hit Save. ✏️"
+            skipped == 0 -> "$v $fresh — I'll show each form one by one. Hit Save on each. ✏️"
+            else -> "$v $fresh (skipped $skipped already-saved) — I'll show each form one by one. ✏️"
+        }
     }
 
     fun send(question: String) {
@@ -256,17 +284,9 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
             if (img != null || MONEY_HINT.containsMatchIn(q)) {
                 val drafts = parseTransactions(context, q.ifBlank { null }, img?.let { uriToReceiptB64(context, it) }, categories)
                 if (drafts.isNotEmpty()) {
-                    onDraft(drafts.map { draft ->
-                        TransactionEntity(
-                            amountCentavos = draft.amountCentavos,
-                            type = draft.type,
-                            category = draft.category,
-                            epochDay = LocalDate.now().minusDays(draft.daysAgo.toLong()).toEpochDay(),
-                            note = draft.note
-                        )
-                    })
-                    val n = drafts.size
-                    messages += ChatMessage(false, if (n == 1) "Drafted it — check the form and hit Save. ✏️" else "Drafted $n — I'll show each form one by one. Hit Save on each. ✏️")
+                    val fresh = toFresh(drafts)
+                    onDraft(fresh)
+                    messages += ChatMessage(false, queueMsg(fresh.size, drafts.size - fresh.size, false))
                     thinking = false
                     return@launch
                 }
@@ -291,17 +311,9 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
         thinking = true
         val drafts = parseTransactions(context, sh.text, uri?.let { uriToReceiptB64(context, it) }, categories)
         if (drafts.isNotEmpty()) {
-            onDraft(drafts.map { draft ->
-                TransactionEntity(
-                    amountCentavos = draft.amountCentavos,
-                    type = draft.type,
-                    category = draft.category,
-                    epochDay = LocalDate.now().minusDays(draft.daysAgo.toLong()).toEpochDay(),
-                    note = draft.note
-                )
-            })
-            val n = drafts.size
-            messages += ChatMessage(false, if (n == 1) "Shared receipt drafted — check the form and hit Save. ✏️" else "Shared receipt drafted $n rows — I'll show each form one by one. ✏️")
+            val fresh = toFresh(drafts)
+            onDraft(fresh)
+            messages += ChatMessage(false, queueMsg(fresh.size, drafts.size - fresh.size, true))
         } else {
             val history = messages.dropLast(1).toList()
             when (val ans = askGemini(context, buildDigest(state, payday, savings, loanable, loaned, bills), history, sh.text ?: "What do you see in this receipt?")) {

@@ -93,6 +93,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -244,9 +246,9 @@ fun MoneyTrackerApp(
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
     // AI Buddy draft queue (v2.84 single, v2.86 batch): pre-filled entities,
-    // one form at a time, each awaiting one-tap Save.
-    var aiDrafts by remember { mutableStateOf<List<TransactionEntity>>(emptyList()) }
-    var aiTotal by remember { mutableStateOf(0) }
+    // one form at a time, each awaiting one-tap Save. Survives rotation (M3).
+    var aiDrafts by rememberSaveable(stateSaver = AiDraftSaver) { mutableStateOf(emptyList()) }
+    var aiTotal by rememberSaveable { mutableStateOf(0) }
     var showNotif by remember { mutableStateOf(false) }
     var notifTick by remember { mutableIntStateOf(0) }
     val (notifItems, notifUnread) = notifFeed(updateError, notifTick)
@@ -1617,7 +1619,8 @@ private fun CategoryDonut(
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             donutPct(amount, total),
@@ -2032,6 +2035,30 @@ private fun TransactionRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+/** M3 (v2.92): AI queue across rotation — entity as a Bundle-safe field list. */
+private val AiDraftSaver = listSaver<List<TransactionEntity>, List<Any>>(
+    save = { drafts ->
+        drafts.map { d ->
+            listOf(d.id, d.amountCentavos, d.type, d.category, d.epochDay, d.note, d.remoteId, d.updatedAt, d.owner)
+        }
+    },
+    restore = { lists ->
+        lists.map { l ->
+            TransactionEntity(
+                id = l[0] as Long,
+                amountCentavos = l[1] as Long,
+                type = l[2] as String,
+                category = l[3] as String,
+                epochDay = l[4] as Long,
+                note = l[5] as String,
+                remoteId = (l.getOrNull(6) as? String) ?: "",
+                updatedAt = (l.getOrNull(7) as? Long) ?: 0L,
+                owner = (l.getOrNull(8) as? String) ?: ""
+            )
+        }
+    }
+)
+
 private fun TransactionDialog(
     existing: TransactionEntity?,
     onDismiss: () -> Unit,
