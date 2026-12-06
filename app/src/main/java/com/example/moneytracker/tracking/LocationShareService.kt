@@ -146,7 +146,7 @@ class LocationShareService : Service() {
                     speed in 0f..SAVER_STILL_MPS &&
                         !movingProfile &&
                         !TripEngine.isActive() &&
-                        CrashGuard.countdown.value == null
+                        CrashGuard.countdownUntil.value <= System.currentTimeMillis()
                 )
                 // Pin filters (v2.77): the family sees pinLat/pinLng, never
                 // raw fixes — kills visible jumping while stationary.
