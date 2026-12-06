@@ -20,6 +20,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -796,6 +800,7 @@ fun FamilyMap(
     // Follow-trip loop (v2.89): refetch every 60 s from the member's LIVE spot
     // when they've moved 75 m+ (or 3 min stale) — the line shrinks as they go.
     // Auto-stops inside the destination circle. ~1 TomTom call/min while live.
+    val latestLocations by rememberUpdatedState(locations)
     LaunchedEffect(followUid, followDest) {
         val uid = followUid
         val dest = followDest
@@ -807,7 +812,7 @@ fun FamilyMap(
         var lastLng = Double.NaN
         var lastAt = 0L
         while (true) {
-            val live = locations[uid]
+            val live = latestLocations[uid]
             val key = getTomTomKey(context)
             if (live != null && key.isNotBlank() && !offlineMode) {
                 val toDest = GeoPoint(live.lat, live.lng)
