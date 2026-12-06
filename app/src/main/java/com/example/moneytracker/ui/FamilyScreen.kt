@@ -792,8 +792,6 @@ private val checkinPresets = listOf(
     "Traffic 😩"
 )
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
 /** U-H2 (v2.93): true when the siren is allowed to pop full-screen. */
 private fun sirenFullScreenReady(context: android.content.Context): Boolean {
     if (Build.VERSION.SDK_INT < 34) return true
@@ -817,6 +815,8 @@ private fun openFullScreenSettings(context: android.content.Context) {
     runCatching { context.startActivity(intent) }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun MembersList(
     memberUids: List<String>,
     memberNames: Map<String, String>,
