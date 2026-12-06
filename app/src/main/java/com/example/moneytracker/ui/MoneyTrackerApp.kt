@@ -958,6 +958,17 @@ private fun MoneySection(
 ) {
     var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills
     Column(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = moneySubTab,
+            transitionSpec = { (fadeIn(tween(250)) togetherWith fadeOut(tween(250))).using(SizeTransform(clip = false)) },
+            label = "greetTab"
+        ) { tab ->
+            if (tab == 0) {
+                GreetingHeader(
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 4.dp)
+                )
+            }
+        }
         MayaPills(
             options = listOf("Overview", "Transactions", "Bills"),
             selected = moneySubTab,
@@ -1031,79 +1042,9 @@ private fun Dashboard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            val hour = LocalTime.now().hour
-            val greet = when (hour) {
-                in 5..11 -> "Good morning!"
-                in 12..17 -> "Good afternoon!"
-                else -> "Good evening!"
-            }
-            val mine = FamilySync.ownerName().substringBefore(" ").ifBlank { "there" }
-            // Same photo decode as the top bar (v2.82): Dashboard is a
-            // separate composable, so it reads the synced map itself.
-            val dashPhotos by FamilySync.photos.collectAsState()
-            val myPhotoBmp = remember(dashPhotos) {
-                runCatching {
-                    val uid = FamilySync.myUid() ?: return@runCatching null
-                    val b64 = dashPhotos[uid] ?: return@runCatching null
-                    val bytes = Base64.decode(b64, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }.getOrNull()
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        greet,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Take control of your tomorrow",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                // Photo-first greeting avatar (v2.82): the letter K shows
-                // only until a gallery photo is set in the account dialog.
-                if (myPhotoBmp != null) {
-                    Image(
-                        myPhotoBmp.asImageBitmap(),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                    )
-                } else {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(
-                                MaterialTheme.colorScheme.primaryContainer,
-                                CircleShape
-                            )
-                    ) {
-                        Text(
-                            mine.trim().firstOrNull()?.uppercase() ?: "•",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-            }
-        }
-        item {
             var monthMenu by remember { mutableStateOf(false) }
             EnterIn(60) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MayaPills(
-                        options = listOf("Balance", "Savings", "Credits"),
-                        selected = heroTab,
-                        onSelect = { heroTab = it; monthMenu = false }
-                    )
                     AnimatedContent(
                         targetState = heroTab,
                         transitionSpec = { (fadeIn(tween(250)) togetherWith fadeOut(tween(250))).using(SizeTransform(clip = false)) },
@@ -1265,6 +1206,18 @@ private fun Dashboard(
                                             Text("Set a spending limit →", color = MaterialTheme.colorScheme.onPrimary)
                                         }
                                     }
+                                    Spacer(Modifier.height(8.dp))
+                                    FocusMiniRow(
+                                        label = "Savings",
+                                        amountText = if (!savingsLoaded) "\u22EF" else if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else money(savings),
+                                        onClick = { heroTab = 1; monthMenu = false }
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    FocusMiniRow(
+                                        label = "Credits",
+                                        amountText = if (!loanableLoaded) "\u22EF" else if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else money(loanable),
+                                        onClick = { heroTab = 2; monthMenu = false }
+                                    )
                                     }
                                 }
                             }
@@ -1274,7 +1227,11 @@ private fun Dashboard(
                                 loaded = savingsLoaded,
                                 hidden = hidden,
                                 onToggleHidden = { hidden = !hidden },
-                                onEdit = onEditSavings
+                                onEdit = onEditSavings,
+                                balance = state.balance,
+                                credit = loanable,
+                                creditLoaded = loanableLoaded,
+                                onFocus = { heroTab = it; monthMenu = false }
                             )
                         } else {
                             CreditHeroCard(
@@ -1285,7 +1242,11 @@ private fun Dashboard(
                                 hidden = hidden,
                                 onToggleHidden = { hidden = !hidden },
                                 onEdit = onEditLoanable,
-                                onRepay = { onTransfer(3) }
+                                onRepay = { onTransfer(3) },
+                                balance = state.balance,
+                                savings = savings,
+                                savingsLoaded = savingsLoaded,
+                                onFocus = { heroTab = it; monthMenu = false }
                             )
                         }
                     }
@@ -1443,6 +1404,110 @@ private fun Dashboard(
     }
 }
 
+/** Greeting header (v2.97.3): sits above the section pills on Overview. */
+@Composable
+private fun GreetingHeader(modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+            val hour = LocalTime.now().hour
+            val greet = when (hour) {
+                in 5..11 -> "Good morning!"
+                in 12..17 -> "Good afternoon!"
+                else -> "Good evening!"
+            }
+            val mine = FamilySync.ownerName().substringBefore(" ").ifBlank { "there" }
+            // Same photo decode as the top bar (v2.82): Dashboard is a
+            // separate composable, so it reads the synced map itself.
+            val dashPhotos by FamilySync.photos.collectAsState()
+            val myPhotoBmp = remember(dashPhotos) {
+                runCatching {
+                    val uid = FamilySync.myUid() ?: return@runCatching null
+                    val b64 = dashPhotos[uid] ?: return@runCatching null
+                    val bytes = Base64.decode(b64, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }.getOrNull()
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        greet,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Take control of your tomorrow",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                // Photo-first greeting avatar (v2.82): the letter K shows
+                // only until a gallery photo is set in the account dialog.
+                if (myPhotoBmp != null) {
+                    Image(
+                        myPhotoBmp.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                    )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                CircleShape
+                            )
+                    ) {
+                        Text(
+                            mine.trim().firstOrNull()?.uppercase() ?: "•",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+    }
+}
+
+/** In-card account switcher (v2.97.3): non-focused accounts as tap rows. */
+@Composable
+private fun FocusMiniRow(label: String, amountText: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            amountText,
+            style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimary
+        )
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimary
+        )
+    }
+}
+
 /** Maya segmented pills (v2.97.1): one green pill on a soft track. */
 @Composable
 private fun MayaPills(
@@ -1551,7 +1616,11 @@ private fun PotHeroCard(
     loaded: Boolean,
     hidden: Boolean,
     onToggleHidden: () -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    balance: Long,
+    credit: Long,
+    creditLoaded: Boolean,
+    onFocus: (Int) -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Box {
@@ -1612,6 +1681,18 @@ private fun PotHeroCard(
                 TextButton(onClick = onEdit) {
                     Text("Manage pots \u2192", color = MaterialTheme.colorScheme.onPrimary)
                 }
+                Spacer(Modifier.height(8.dp))
+                FocusMiniRow(
+                    label = "Balance",
+                    amountText = if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else money(balance),
+                    onClick = { onFocus(0) }
+                )
+                Spacer(Modifier.height(8.dp))
+                FocusMiniRow(
+                    label = "Credits",
+                    amountText = if (!creditLoaded) "\u22EF" else if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else money(credit),
+                    onClick = { onFocus(2) }
+                )
             }
         }
     }
@@ -1627,7 +1708,11 @@ private fun CreditHeroCard(
     hidden: Boolean,
     onToggleHidden: () -> Unit,
     onEdit: () -> Unit,
-    onRepay: () -> Unit
+    onRepay: () -> Unit,
+    balance: Long,
+    savings: Long,
+    savingsLoaded: Boolean,
+    onFocus: (Int) -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Box {
@@ -1705,6 +1790,18 @@ private fun CreditHeroCard(
                     TextButton(onClick = onRepay) {
                         Text("\uD83D\uDCB3 Repay \u2192", color = MaterialTheme.colorScheme.onPrimary)
                     }
+                Spacer(Modifier.height(8.dp))
+                FocusMiniRow(
+                    label = "Balance",
+                    amountText = if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else money(balance),
+                    onClick = { onFocus(0) }
+                )
+                Spacer(Modifier.height(8.dp))
+                FocusMiniRow(
+                    label = "Savings",
+                    amountText = if (!savingsLoaded) "\u22EF" else if (hidden) "\u20B1 \u2022\u2022\u2022\u2022\u2022\u2022" else money(savings),
+                    onClick = { onFocus(1) }
+                )
                 }
             }
         }
