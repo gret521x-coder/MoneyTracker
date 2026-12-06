@@ -923,7 +923,7 @@ object FamilySync {
     }
 
     /** Buzz receiver (v2.90): latest fresh buzz → vibrate + heads-up, never a siren. */
-    private fun handleBuzzDocs(docs: List<DocumentSnapshot>, meUid: String, now: Long) {
+    private fun handleBuzzDocs(docs: List<DocumentSnapshot>, meUid: String?, now: Long) {
         val buzz = docs.mapNotNull { d ->
             val data = d.data ?: return@mapNotNull null
             val at = (data["at"] as? Number)?.toLong() ?: 0L
