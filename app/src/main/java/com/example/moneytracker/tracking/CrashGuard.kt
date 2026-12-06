@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -33,8 +35,12 @@ import kotlin.math.sqrt
  * 1. TripEngine says a trip is active (accelerometer only runs then).
  * 2. Recent GPS speed was over 30 km/h.
  * 3. Accelerometer spike over 4G sustained 100 ms+.
- * 4. A GPS fix under 5 km/h within 10 s of the spike.
+ * 4. A GPS fix under 5 km/h within 10 s of the spike — or 15 s of GPS
+ *    silence while watching (tunnel gap, v2.96: fires on last-known).
  *
+ * SOS delivery (v2.96 H1/H2): the queue + timer persist to prefs, so a
+ * dead process or dead zone can't lose the SOS — revival resumes the
+ * timer, app/service starts retry the queue.
  * Then a 60 s countdown runs in THIS object's scope (survives the activity
  * dying) — "I'm OK" cancels it, expiry sends a crash SOS to the family.
  */
@@ -42,7 +48,17 @@ object CrashGuard {
     private const val PREFS = "crash_guard"
     private const val KEY_ON = "enabled"
     private const val KEY_MAXG = "max_g_x100"
+    private const val KEY_Q_LAT = "q_lat_bits"
+    private const val KEY_Q_LNG = "q_lng_bits"
+    private const val KEY_Q_BATT = "q_batt"
+    private const val KEY_Q_GX100 = "q_g_x100"
+    private const val KEY_Q_AT = "q_at"
+    private const val KEY_CD_UNTIL = "cd_until"
     private const val NOTIF_ID = 4201
+    // Queued SOS older than this is stale (matches the 2 h SOS freshness).
+    private const val QUEUE_FRESH_MS = 2 * 60 * 60 * 1000L
+    // Tunnel gap (v2.96 M2): watching + GPS silence fires on last-known.
+    private const val GPS_SILENCE_MS = 15_000L
     const val COUNTDOWN_MS = 60_000L
     const val TEST_COUNTDOWN_MS = 10_000L
     private const val SPIKE_G = 4.0
@@ -69,6 +85,11 @@ object CrashGuard {
     private var countdownJob: Job? = null
     private var pending: PendingCrash? = null
     private var appCtx: Context? = null
+    /** Honest end-state for the countdown screen (v2.96 H1). */
+    enum class Outcome { NONE, SENT, QUEUED, CANCELLED }
+    private val _outcome = MutableStateFlow(Outcome.NONE)
+    val outcome: StateFlow<Outcome> = _outcome.asStateFlow()
+    private var retrying = false
 
     // Battery micros (v2.95): 50 Hz sampling must not touch prefs per
     // sample — in-memory gates, prefs only on real change.
@@ -85,6 +106,10 @@ object CrashGuard {
     private var watchMaxG = 0f
     private var lastSpeedKmh = -1f
     private var lastSpeedAt = 0L
+    private var lastFixAt = 0L
+    private var lastFixLat = 0.0
+    private var lastFixLng = 0.0
+    private var lastFixBatt = -1
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -165,6 +190,7 @@ object CrashGuard {
     private fun onSample(app: Context, g: Double) {
         recordMaxG(app, g.toFloat())
         val now = SystemClock.elapsedRealtime()
+        var fire: PendingCrash? = null
         synchronized(lock) {
             if (g >= SPIKE_G) {
                 if (spikeStart == 0L) spikeStart = now
@@ -184,7 +210,17 @@ object CrashGuard {
                 spikeStart = 0L
             }
             if (watchingUntil != 0L && g > watchMaxG) watchMaxG = g.toFloat()
+            // Tunnel gap (v2.96 M2): watching + GPS silence fires on the
+            // last-known fix instead of standing down with no SOS.
+            if (watchingUntil != 0L && armedTrip && lastFixAt != 0L &&
+                now - lastFixAt > GPS_SILENCE_MS
+            ) {
+                fire = PendingCrash(lastFixLat, lastFixLng, lastFixBatt, watchMaxG)
+                watchingUntil = 0L
+                spikeStart = 0L
+            }
         }
+        if (fire != null) startCountdown(app, fire, test = false)
     }
 
     /** Service forwards every GPS batch; a slow fix inside the window fires. */
@@ -200,6 +236,11 @@ object CrashGuard {
         val now = SystemClock.elapsedRealtime()
         var fire: PendingCrash? = null
         synchronized(lock) {
+            // Last-known fix (v2.96 M2): the silence trigger fires on this.
+            lastFixAt = now
+            lastFixLat = lat
+            lastFixLng = lng
+            lastFixBatt = battery
             if (speedKmh >= 0) {
                 lastSpeedKmh = speedKmh
                 lastSpeedAt = now
@@ -227,49 +268,192 @@ object CrashGuard {
         )
     }
 
-    /** "I'm OK" — stops the timer and clears the alert. */
+    /** "I'm OK" — stops the timer, clears queue + alert. Nothing is sent. */
     fun userOk(context: Context) {
-        cancel()
+        cancel(context.applicationContext)
         runCatching {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(NOTIF_ID)
         }
     }
 
-    fun cancel() {
+    fun cancel(app: Context? = null) {
         synchronized(lock) {
             countdownJob?.cancel()
             countdownJob = null
             pending = null
             _until.value = 0L
             _test.value = false
+            _outcome.value = Outcome.CANCELLED
+        }
+        // Clear persisted timer + queued SOS (v2.96 H1/H2).
+        (app ?: appCtx)?.let {
+            clearQueuePrefs(it)
+            clearCdPref(it)
         }
     }
 
-    private fun startCountdown(app: Context, crash: PendingCrash, test: Boolean) {
+    private fun startCountdown(
+        app: Context,
+        crash: PendingCrash,
+        test: Boolean,
+        remainMs: Long = -1L
+    ) {
         synchronized(lock) {
             if (countdownJob != null) return // one countdown at a time
+            val total = if (remainMs > 0) remainMs
+            else if (test) TEST_COUNTDOWN_MS else COUNTDOWN_MS
             appCtx = app
             pending = crash
             _test.value = test
-            _until.value = System.currentTimeMillis() +
-                if (test) TEST_COUNTDOWN_MS else COUNTDOWN_MS
+            _outcome.value = Outcome.NONE
+            _until.value = System.currentTimeMillis() + total
+            if (!test) {
+                // Persist first (v2.96 H1/H2): process death can no longer
+                // lose the timer or the SOS.
+                writeQueuePrefs(app, crash)
+                prefs(app).edit().putLong(KEY_CD_UNTIL, _until.value).apply()
+            }
             countdownJob = scope.launch {
-                delay(if (test) TEST_COUNTDOWN_MS else COUNTDOWN_MS)
+                // Audible ticks (v2.96 M1): vibration alone is too easy to
+                // miss — beeps give a conscious user the chance to cancel.
+                beepCountdown(total)
                 val p: PendingCrash?
                 synchronized(lock) {
                     p = pending
                     pending = null
                     countdownJob = null
                     _until.value = 0L
+                    // NOTE: _test stays — the screen reads it for "Test passed".
                 }
+                clearCdPref(app)
                 cancelNotif(app)
                 if (!test && p != null) {
-                    FamilySync.sendSos(p.lat, p.lng, p.battery, kind = "crash", maxG = p.maxG)
+                    attemptSend(app, p)
                 }
             }
         }
         showCountdownNotif(app, test)
+    }
+
+    /**
+     * SOS send with honest outcome (v2.96 H1): success clears the queue,
+     * failure keeps it for [retryQueued] and reports QUEUED.
+     */
+    private suspend fun attemptSend(app: Context, q: PendingCrash): Boolean {
+        val ok = runCatching {
+            FamilySync.sendSos(q.lat, q.lng, q.battery, kind = "crash", maxG = q.maxG)
+        }.getOrDefault(false)
+        if (ok) clearQueuePrefs(app)
+        synchronized(lock) {
+            _outcome.value = if (ok) Outcome.SENT else Outcome.QUEUED
+        }
+        return ok
+    }
+
+    /**
+     * Retry a queued SOS (v2.96 H1): cheap no-op when the queue is empty
+     * or stale. Called on service starts + app opens. Single-flight.
+     */
+    fun retryQueued(app: Context) {
+        synchronized(lock) {
+            if (retrying) return
+            retrying = true
+        }
+        scope.launch {
+            try {
+                readQueue(app.applicationContext)?.let { attemptSend(app.applicationContext, it) }
+            } finally {
+                synchronized(lock) { retrying = false }
+            }
+        }
+    }
+
+    /**
+     * Restart a countdown that died with the process (v2.96 H2). Called
+     * from the service's onCreate; a no-op without a persisted timer.
+     */
+    fun resumeCountdown(app: Context) {
+        val ctx = app.applicationContext
+        val q = readQueue(ctx) ?: return
+        val until = prefs(ctx).getLong(KEY_CD_UNTIL, 0L)
+        if (until > System.currentTimeMillis()) {
+            startCountdown(ctx, q, test = false, remainMs = until - System.currentTimeMillis())
+        } else {
+            // Died at/after expiry: skip the timer, send now.
+            clearCdPref(ctx)
+            scope.launch { attemptSend(ctx, q) }
+        }
+    }
+
+    /** Queued SOS, or null when empty/stale (stale clears itself). */
+    private fun readQueue(app: Context): PendingCrash? {
+        val p = prefs(app)
+        val at = p.getLong(KEY_Q_AT, 0L)
+        if (at == 0L) return null
+        if (System.currentTimeMillis() - at > QUEUE_FRESH_MS) {
+            clearQueuePrefs(app)
+            return null
+        }
+        return PendingCrash(
+            lat = Double.fromBits(p.getLong(KEY_Q_LAT, 0L)),
+            lng = Double.fromBits(p.getLong(KEY_Q_LNG, 0L)),
+            battery = p.getInt(KEY_Q_BATT, -1),
+            maxG = p.getInt(KEY_Q_GX100, 0) / 100f
+        )
+    }
+
+    private fun writeQueuePrefs(app: Context, q: PendingCrash) {
+        prefs(app).edit()
+            .putLong(KEY_Q_LAT, q.lat.toBits())
+            .putLong(KEY_Q_LNG, q.lng.toBits())
+            .putInt(KEY_Q_BATT, q.battery)
+            .putInt(KEY_Q_GX100, (q.maxG * 100).toInt().coerceAtLeast(0))
+            .putLong(KEY_Q_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun clearQueuePrefs(app: Context) {
+        prefs(app).edit()
+            .remove(KEY_Q_LAT).remove(KEY_Q_LNG).remove(KEY_Q_BATT)
+            .remove(KEY_Q_GX100).remove(KEY_Q_AT).apply()
+    }
+
+    private fun clearCdPref(app: Context) {
+        prefs(app).edit().remove(KEY_CD_UNTIL).apply()
+    }
+
+    /**
+     * Alarm-stream pips for the countdown window (v2.96 M1): audible in
+     * vibrate mode + through DND, like a morning alarm. Cancel-safe.
+     */
+    private suspend fun beepCountdown(totalMs: Long) {
+        val tone = runCatching {
+            ToneGenerator(AudioManager.STREAM_ALARM, 80)
+        }.getOrNull()
+        if (tone == null) {
+            delay(totalMs)
+            return
+        }
+        try {
+            val end = SystemClock.elapsedRealtime() + totalMs
+            while (true) {
+                val left = end - SystemClock.elapsedRealtime()
+                if (left <= 0) break
+                runCatching {
+                    if (left <= 10_000L) {
+                        tone.startTone(ToneGenerator.TONE_PROP_ACK, 150)
+                        delay(250)
+                        tone.startTone(ToneGenerator.TONE_PROP_ACK, 150)
+                    } else {
+                        tone.startTone(ToneGenerator.TONE_PROP_ACK, 150)
+                    }
+                }
+                delay(1000L)
+            }
+        } finally {
+            runCatching { tone.release() }
+        }
     }
 
     private fun cancelNotif(app: Context) {

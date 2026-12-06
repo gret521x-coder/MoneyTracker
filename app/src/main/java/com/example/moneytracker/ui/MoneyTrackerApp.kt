@@ -130,6 +130,7 @@ import com.example.moneytracker.money.savePaySettings
 import com.example.moneytracker.money.spentSinceCutoff
 import com.example.moneytracker.sync.Bill
 import com.example.moneytracker.sync.FamilySync
+import com.example.moneytracker.tracking.CrashGuard
 import com.example.moneytracker.ui.theme.AppTheme
 import com.example.moneytracker.ui.theme.ThemeMode
 import com.example.moneytracker.update.UpdateChecker
@@ -362,6 +363,12 @@ fun MoneyTrackerApp(
     val familyId by FamilySync.familyId.collectAsState()
     LaunchedEffect(familyId) {
         if (familyId != null) CrashReporter.maybeUpload(context)
+    }
+
+    // Queued crash SOS (v2.96 H1): an SOS that expired offline retries on
+    // every app open (cheap no-op when the queue is empty).
+    LaunchedEffect(Unit) {
+        CrashGuard.retryQueued(context)
     }
 
     Scaffold(

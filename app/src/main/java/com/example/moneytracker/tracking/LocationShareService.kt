@@ -182,6 +182,7 @@ class LocationShareService : Service() {
                     !TripEngine.isActive() &&
                     CrashGuard.countdownUntil.value <= System.currentTimeMillis()
                 this@LocationShareService.noteStillBatch(stillBatch)
+                lastBatchSpeed = speed
                 // Pin filters (v2.77): the family sees pinLat/pinLng, never
                 // raw fixes — kills visible jumping while stationary.
                 // Trips/geofence above already used raw fixes (own guards).
@@ -377,6 +378,7 @@ class LocationShareService : Service() {
     private var stillSinceElapsed = 0L
     private var stillBudgetMs = SAVER_STILL_MS
     private var lastPublishAt = 0L
+    private var lastBatchSpeed = -1f
     // Tracker ledger (v2.95): field proof of the battery fix — time per
     // state per day, shown in Account settings.
     private var ledgerState = ""
@@ -390,6 +392,9 @@ class LocationShareService : Service() {
         super.onCreate()
         AlarmPlayer.recoverUnrestoredVolume(this)
         TripEngine.restore(this)
+        // Crashed countdown (v2.96 H2): resume a timer that died with the
+        // process — a no-op without a persisted timer.
+        CrashGuard.resumeCountdown(this)
         TripEngine.onTripStarted = { lat, lng, _ ->
             scope.launch {
                 FamilySync.publishDriveEvent("started", lat, lng)
@@ -410,6 +415,9 @@ class LocationShareService : Service() {
         if (intent?.action == ACTION_PROFILE) {
             movingProfile = intent.getBooleanExtra(EXTRA_MOVING, false)
         }
+        // Queued crash SOS (v2.96 H1): retry on every service start —
+        // cheap no-op when the queue is empty.
+        CrashGuard.retryQueued(this)
         // Manual saver button (v2.95): explicit sleep/wake from my member
         // card. Sleep guards refuse mid-trip / mid-countdown / mid-LIVE.
         if (intent?.action == ACTION_SLEEP) {
@@ -590,7 +598,10 @@ class LocationShareService : Service() {
         when {
             TripEngine.isActive() -> toast("Can't sleep mid-trip")
             countdownLive -> toast("Can't sleep during crash countdown")
-            movingProfile -> toast("Can't sleep while moving — stop first")
+            // LIVE profile but GPS-proven still (v2.96 L2): AR is just
+            // lagging behind — allow the sleep. Unknown speed stays strict.
+            movingProfile && lastBatchSpeed !in 0f..SAVER_STILL_MPS ->
+                toast("Can't sleep while moving — stop first")
             else -> if (enterSaver()) toast("Saver on") else toast("No motion sensor — can't sleep")
         }
     }
