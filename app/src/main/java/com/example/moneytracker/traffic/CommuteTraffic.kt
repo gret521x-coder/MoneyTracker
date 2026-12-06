@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kevin D.L. All rights reserved.
 // Proprietary — see LICENSE at the repository root.
 package com.example.moneytracker.traffic
+import com.example.moneytracker.SecurePrefs
 
 import android.content.Context
 import com.example.moneytracker.sync.Place
@@ -12,23 +13,21 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 private const val PREFS = "commute_traffic"
+private const val PREFS_ENC = "commute_traffic_enc"
 private const val KEY_TOMTOM = "tomtom_key"
 private const val KEY_HOME = "home_place_id"
 private const val KEY_WORK = "work_place_id"
 
 /** Free key from developer.tomtom.com — stored on this phone only. */
 fun getTomTomKey(context: Context): String =
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .getString(KEY_TOMTOM, "")?.trim() ?: ""
+    SecurePrefs.getMigrated(context, PREFS_ENC, PREFS, KEY_TOMTOM)
 
 fun saveTomTomKey(context: Context, key: String) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .edit().putString(KEY_TOMTOM, key.trim()).apply()
+    SecurePrefs.putMigrated(context, PREFS_ENC, PREFS, KEY_TOMTOM, key)
 }
 
 fun clearTomTomKey(context: Context) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .edit().remove(KEY_TOMTOM).apply()
+    SecurePrefs.removeMigrated(context, PREFS_ENC, PREFS, KEY_TOMTOM)
 }
 
 /** Places-tab tags: which saved place is Home / Work for the traffic line. */

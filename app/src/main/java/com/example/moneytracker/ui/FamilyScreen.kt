@@ -56,6 +56,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.app.NotificationManager
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -171,6 +178,19 @@ fun FamilyScreen(session: SessionViewModel) {
             Toast.makeText(context, notice!!, Toast.LENGTH_LONG).show()
             session.clearNotice()
         }
+    }
+
+    // U-H2 (v2.93): Android 14+ fresh installs deny full-screen intent by
+    // default, silently downgrading the siren to a heads-up. Re-check on
+    // every resume so returning from Settings clears the card instantly.
+    val fsiLifecycle = LocalLifecycleOwner.current.lifecycle
+    var fsiDenied by remember { mutableStateOf(false) }
+    DisposableEffect(fsiLifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) fsiDenied = !sirenFullScreenReady(context)
+        }
+        fsiLifecycle.addObserver(observer)
+        onDispose { fsiLifecycle.removeObserver(observer) }
     }
 
     // Tap a member card (or history row) to center the map on them.
@@ -331,6 +351,30 @@ fun FamilyScreen(session: SessionViewModel) {
                         }
                     ) {
                         Text("Copy")
+                    }
+                }
+            }
+        }
+        if (fsiDenied) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "🔔 Siren full-screen is off — alarms won't pop over the lock screen",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { openFullScreenSettings(context) }) {
+                        Text("Enable")
                     }
                 }
             }
@@ -750,6 +794,29 @@ private val checkinPresets = listOf(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+/** U-H2 (v2.93): true when the siren is allowed to pop full-screen. */
+private fun sirenFullScreenReady(context: android.content.Context): Boolean {
+    if (Build.VERSION.SDK_INT < 34) return true
+    return runCatching {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.canUseFullScreenIntent()
+    }.getOrDefault(true)
+}
+
+/** U-H2 (v2.93): deepest settings screen that can grant the permission. */
+private fun openFullScreenSettings(context: android.content.Context) {
+    val intent = if (Build.VERSION.SDK_INT >= 34) {
+        Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+    } else {
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+    }
+    runCatching { context.startActivity(intent) }
+}
+
 private fun MembersList(
     memberUids: List<String>,
     memberNames: Map<String, String>,
@@ -1065,7 +1132,7 @@ private fun HistoryPanel(
                         Text("Checkpoints", fontWeight = FontWeight.SemiBold)
                     }
                 }
-                items(loaded, key = { it.at }) { p ->
+                items(loaded, key = { "${it.at}-${it.lat}-${it.lng}" }) { p ->
                     val key = "${p.lat},${p.lng}"
                     LaunchedEffect(key) {
                         if (!geoLabels.containsKey(key)) {
