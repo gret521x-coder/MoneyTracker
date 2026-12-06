@@ -125,7 +125,9 @@ class LocationShareService : Service() {
                 // Crash guard (v2.95): feed GPS to the impact state machine.
                 // The accelerometer only runs mid-trip to sip battery.
                 val tripOn = TripEngine.isActive()
-                CrashGuard.setArmed(this, tripOn)
+                // NOTE: `this` here is the launch CoroutineScope, not the
+                // service — pass the captured service reference instead.
+                CrashGuard.setArmed(svc, tripOn)
                 if (tripOn) {
                     CrashGuard.onFix(applicationContext, speed * 3.6f, true, loc.latitude, loc.longitude, battery)
                 }
