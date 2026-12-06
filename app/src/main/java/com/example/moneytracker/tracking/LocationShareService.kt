@@ -11,9 +11,15 @@ import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.hardware.TriggerEvent
+import android.hardware.TriggerEventListener
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.moneytracker.sync.FamilySync
@@ -47,7 +53,20 @@ class LocationShareService : Service() {
         private const val CHANNEL_ID = "location_sharing"
         private const val NOTIF_ID = 1001
         private const val ACTION_PROFILE = "com.example.moneytracker.action.PROFILE"
+        private const val ACTION_SLEEP = "com.example.moneytracker.action.SLEEP_NOW"
+        private const val ACTION_WAKE = "com.example.moneytracker.action.WAKE_NOW"
         private const val EXTRA_MOVING = "moving"
+        // Saver mode (v2.95): stillness budget + GPS standstill bar.
+        private const val SAVER_STILL_MS = 7 * 60 * 1000L
+        private const val SAVER_STILL_MPS = 0.8f
+        // Blip budget (v2.95): right after a wake, 2 still minutes re-sleep
+        // (the motion was a vibration, not a journey). Any real motion
+        // restores the full 7 min budget.
+        private const val SAVER_BLIP_MS = 2 * 60 * 1000L
+        // Still-freeze (v2.95): a known standstill publishes at most every
+        // 5 min — identical coords every 30 s is pure radio waste.
+        private const val STILL_FREEZE_MS = 5 * 60 * 1000L
+        private const val LEDGER_PREFS = "tracker_ledger"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(
@@ -67,6 +86,30 @@ class LocationShareService : Service() {
                 .putExtra(EXTRA_MOVING, moving)
             ContextCompat.startForegroundService(context, intent)
         }
+
+        /** Manual saver button: sleep now (guards may refuse with a toast). */
+        fun sleepNow(context: Context) {
+            val intent = Intent(context, LocationShareService::class.java)
+                .setAction(ACTION_SLEEP)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** Manual saver button: wake now (silent no-op when already awake). */
+        fun wakeNow(context: Context) {
+            val intent = Intent(context, LocationShareService::class.java)
+                .setAction(ACTION_WAKE)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** Tracker ledger for settings: (liveMs, ecoMs, sleepMs) today. */
+        fun readLedger(context: Context): Triple<Long, Long, Long> = runCatching {
+            val p = context.getSharedPreferences(LEDGER_PREFS, Context.MODE_PRIVATE)
+            if (p.getLong("day", -1L) != System.currentTimeMillis() / 86_400_000L) {
+                Triple(0L, 0L, 0L)
+            } else {
+                Triple(p.getLong("live", 0L), p.getLong("eco", 0L), p.getLong("sleep", 0L))
+            }
+        }.getOrDefault(Triple(0L, 0L, 0L))
     }
 
     private val scopeJob = SupervisorJob()
@@ -122,6 +165,23 @@ class LocationShareService : Service() {
                     }
                 }
                 val loc = fixes.last()
+                // Crash guard (v2.95): feed GPS to the impact state machine.
+                // The accelerometer only runs mid-trip to sip battery.
+                val tripOn = TripEngine.isActive()
+                // NOTE: `this` here is the launch CoroutineScope, not the
+                // service — pass the captured service reference instead.
+                CrashGuard.setArmed(svc, tripOn)
+                if (tripOn) {
+                    CrashGuard.onFix(applicationContext, speed * 3.6f, true, loc.latitude, loc.longitude, battery)
+                }
+                // Saver stillness (v2.95): one predicate feeds the sleep
+                // vote AND the still-freeze publish gate below. Unknown
+                // speed (-1) never counts — only a KNOWN standstill.
+                val stillBatch = speed in 0f..SAVER_STILL_MPS &&
+                    !movingProfile &&
+                    !TripEngine.isActive() &&
+                    CrashGuard.countdownUntil.value <= System.currentTimeMillis()
+                this@LocationShareService.noteStillBatch(stillBatch)
                 // Pin filters (v2.77): the family sees pinLat/pinLng, never
                 // raw fixes — kills visible jumping while stationary.
                 // Trips/geofence above already used raw fixes (own guards).
@@ -189,10 +249,26 @@ class LocationShareService : Service() {
                         FamilySync.publishDriveEvent("overspeed", kmh = (speed * 3.6f).toInt())
                     }
                 }
-                FamilySync.publishLocation(pinLat, pinLng, battery, speed, inferred, accuracy)
+                // Still-freeze (v2.95): a known standstill publishes at
+                // most every 5 min. The pin stays honest ("Still · x min
+                // ago"); arrivals still compute locally every batch, and an
+                // edge crossing forces a fresh publish right below.
+                val nowMs = System.currentTimeMillis()
+                val frozen = stillBatch && lastPublishAt != 0L &&
+                    nowMs - lastPublishAt < STILL_FREEZE_MS
+                if (!frozen) {
+                    FamilySync.publishLocation(pinLat, pinLng, battery, speed, inferred, accuracy)
+                    lastPublishAt = nowMs
+                }
                 // Fence follows the filtered pin (v2.80): what the family
                 // sees crossing the edge is exactly what fires arrived/left.
-                checkArrivals(pinLat, pinLng)
+                val edgeFired = checkArrivals(pinLat, pinLng)
+                if (edgeFired && frozen) {
+                    // Drift nudged the pin across an edge mid-freeze: the
+                    // arrival event fired, so the pin must match it now.
+                    FamilySync.publishLocation(pinLat, pinLng, battery, speed, inferred, accuracy)
+                    lastPublishAt = System.currentTimeMillis()
+                }
                 checkBatteryAlert(battery)
             }
         }
@@ -206,9 +282,12 @@ class LocationShareService : Service() {
     /** Consecutive inside readings per place — entries need 2 to fire (v2.76). */
     private val enterVotes = mutableMapOf<String, Int>()
 
-    /** Publisher-side geofence: arriving at a saved place alerts the family. */
-    private fun checkArrivals(lat: Double, lng: Double) {
-        if (placesCache.isEmpty()) return
+    /**
+     * Publisher-side geofence: arriving at a saved place alerts the family.
+     * Returns true when an edge fired (still-freeze forces a publish then).
+     */
+    private fun checkArrivals(lat: Double, lng: Double): Boolean {
+        if (placesCache.isEmpty()) return false
         val results = FloatArray(1)
         // Edge-triggered both ways (v2.80): the pin crossing the circle
         // edge IS the event. Both directions need 2 consecutive fixes so
@@ -269,6 +348,7 @@ class LocationShareService : Service() {
             insideNow = inside.toMutableSet()
             geoPrefs().edit().putStringSet("inside", insideNow).apply()
         }
+        return entered.isNotEmpty() || exited.isNotEmpty()
     }
 
     /** Alert the family once each at 15/10/5% battery; re-arms above 20%. */
@@ -289,6 +369,18 @@ class LocationShareService : Service() {
     }
 
     private var movingProfile = false
+    // Saver mode (v2.95): sleep state. Trigger + sensor die with the
+    // process; the pref tells a revival it died mid-sleep (→ wake clean).
+    private var saverAsleep = false
+    private var saverTrigger: TriggerEventListener? = null
+    private var saverSensor: Sensor? = null
+    private var stillSinceElapsed = 0L
+    private var stillBudgetMs = SAVER_STILL_MS
+    private var lastPublishAt = 0L
+    // Tracker ledger (v2.95): field proof of the battery fix — time per
+    // state per day, shown in Account settings.
+    private var ledgerState = ""
+    private var ledgerStamp = 0L
     private var placesCache: List<Place> = emptyList()
     private var insideNow: MutableSet<String> = mutableSetOf()
     private var collectingPlaces = false
@@ -318,6 +410,25 @@ class LocationShareService : Service() {
         if (intent?.action == ACTION_PROFILE) {
             movingProfile = intent.getBooleanExtra(EXTRA_MOVING, false)
         }
+        // Manual saver button (v2.95): explicit sleep/wake from my member
+        // card. Sleep guards refuse mid-trip / mid-countdown / mid-LIVE.
+        if (intent?.action == ACTION_SLEEP) {
+            handleSleepNow()
+        } else if (intent?.action == ACTION_WAKE) {
+            if (saverAsleep) {
+                wakeIntoLive()
+                toast("Waking up — LIVE")
+            }
+        }
+        // Saver wake (v2.95): a LIVE profile while asleep (motion trigger
+        // → setMoving → applyProfile) wakes; a stale asleep flag with no
+        // live trigger (process death, first start) wakes too. An ECO
+        // refresh on a live sleeping service stays asleep.
+        if (saverAsleep && intent?.action == ACTION_PROFILE && movingProfile) {
+            wakeSaver()
+        } else if (saverPrefs().getBoolean("asleep", false) && saverTrigger == null) {
+            wakeSaver()
+        }
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(
@@ -333,7 +444,8 @@ class LocationShareService : Service() {
             FamilySync.start()
             // Re-arm on EVERY start: reboot/START_STICKY/task-swipe revivals
             // come through here, and activity requests die with the process.
-            FamilySync.ensureActivityUpdates(this)
+            // Mid-sleep ECO refresh skips this — saver means ALL stops.
+            if (!saverAsleep) FamilySync.ensureActivityUpdates(this)
         }
         if (!collectingPlaces) {
             collectingPlaces = true
@@ -352,12 +464,17 @@ class LocationShareService : Service() {
                 }
             }
         }
-        startUpdates()
+        // Mid-sleep ECO refresh: stay asleep (wake paths above already
+        // cleared the flag when GPS is actually wanted).
+        if (!saverAsleep) startUpdates()
+        ledgerNote()
         return START_STICKY
     }
 
     private fun buildNotification(): Notification {
-        val text = if (movingProfile) {
+        val text = if (saverAsleep) {
+            "Saver on — resting while you're still. Motion wakes it."
+        } else if (movingProfile) {
             "Live tracking while you move — turn off anytime in the Family tab."
         } else {
             "Your family can see where you are. Turn off anytime in the Family tab."
@@ -401,9 +518,179 @@ class LocationShareService : Service() {
         }
     }
 
+    // ---------- saver mode (v2.95) ----------
+    //
+    // 7 straight still minutes → GPS off, activity sensing off, family pin
+    // gets the 🌱 tag. A one-shot significant-motion trigger (near-zero
+    // power, wake-up capable) restarts everything within seconds of moving.
+    // Sleep never survives a dead process: any revival wakes clean and
+    // stillness re-accumulates from zero, so a stuck flag can't freeze a
+    // pin forever. Opening the app does NOT wake — the pin is already
+    // correct (no motion happened or the trigger would have fired).
+
+    private fun saverPrefs() = getSharedPreferences("saver_mode", Context.MODE_PRIVATE)
+
+    /**
+     * One GPS batch votes still-or-not; a full budget of straight still
+     * minutes sleeps. Any real motion restores the full 7 min budget.
+     */
+    private fun noteStillBatch(still: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        if (!still || saverAsleep) {
+            stillSinceElapsed = now
+            stillBudgetMs = SAVER_STILL_MS
+            return
+        }
+        if (stillSinceElapsed == 0L) stillSinceElapsed = now
+        if (now - stillSinceElapsed >= stillBudgetMs) enterSaver()
+    }
+
+    /** Everything stops: GPS off, activity sensing off, motion trigger on. */
+    private fun enterSaver(): Boolean {
+        if (saverAsleep) return false
+        val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val motion = sm?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
+        // No wake-up path on this device → stay on ECO, never sleep blind.
+        if (sm == null || motion == null) {
+            stillSinceElapsed = SystemClock.elapsedRealtime()
+            return false
+        }
+        val listener = object : TriggerEventListener() {
+            override fun onTrigger(event: TriggerEvent?) {
+                // Binder thread: hop to the service scope for the wake.
+                scope.launch { wakeIntoLive() }
+            }
+        }
+        if (!sm.requestTriggerSensor(listener, motion)) {
+            stillSinceElapsed = SystemClock.elapsedRealtime()
+            return false
+        }
+        saverTrigger = listener
+        saverSensor = motion
+        saverAsleep = true
+        saverPrefs().edit().putBoolean("asleep", true).apply()
+        stillSinceElapsed = 0L
+        runCatching {
+            LocationServices.getFusedLocationProviderClient(this)
+                .removeLocationUpdates(callback)
+        }
+        FamilySync.pauseActivityUpdates(this)
+        CrashGuard.setArmed(this, false)
+        refreshNotif()
+        scope.launch { FamilySync.publishSaver(true) }
+        ledgerNote()
+        return true
+    }
+
+    /** Manual sleep button: sleep now unless a guard refuses (with a toast). */
+    private fun handleSleepNow() {
+        // Already asleep: silent no-op (double-taps through cloud lag).
+        if (saverAsleep) return
+        val countdownLive = CrashGuard.countdownUntil.value > System.currentTimeMillis()
+        when {
+            TripEngine.isActive() -> toast("Can't sleep mid-trip")
+            countdownLive -> toast("Can't sleep during crash countdown")
+            movingProfile -> toast("Can't sleep while moving — stop first")
+            else -> if (enterSaver()) toast("Saver on") else toast("No motion sensor — can't sleep")
+        }
+    }
+
+    private fun toast(msg: String) {
+        runCatching { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+    }
+
+    /**
+     * Wake path: motion trigger or manual button — everything back on,
+     * straight into LIVE. Silent (callers own any toast).
+     */
+    private fun wakeIntoLive() {
+        if (!saverAsleep) return
+        movingProfile = true
+        wakeSaver()
+        // Converge the shared flag (idempotent if AR already flipped it);
+        // its profile push re-runs our start path harmlessly.
+        FamilySync.setMoving(applicationContext, true, immediate = true)
+        FamilySync.ensureActivityUpdates(this)
+        startUpdates()
+        refreshNotif()
+    }
+
+    /**
+     * Clears the sleep state (trigger, flags, cloud tag). The caller owns
+     * restarting GPS/AR — onStartCommand's normal flow or wakeIntoLive.
+     */
+    private fun wakeSaver() {
+        val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val t = saverTrigger
+        val sn = saverSensor
+        if (sm != null && t != null && sn != null) {
+            runCatching { sm.cancelTriggerSensor(t, sn) }
+        }
+        saverTrigger = null
+        saverSensor = null
+        val wasAsleep = saverAsleep
+        saverAsleep = false
+        saverPrefs().edit().putBoolean("asleep", false).apply()
+        stillSinceElapsed = SystemClock.elapsedRealtime()
+        // Blip budget: re-sleep fast if the wake was a vibration, not a
+        // journey — and force a fresh pin publish on the next batch.
+        stillBudgetMs = SAVER_BLIP_MS
+        lastPublishAt = 0L
+        if (wasAsleep) scope.launch { FamilySync.publishSaver(false) }
+        ledgerNote()
+    }
+
+    private fun refreshNotif() {
+        runCatching {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.notify(NOTIF_ID, buildNotification())
+        }
+    }
+
+    /**
+     * Tracker ledger (v2.95): credits elapsed time to the previous state's
+     * bucket (LIVE/ECO/SLEEP) per day. Called on every transition; steady
+     * states credit at the next transition, so a process death loses at
+     * most one segment — directional field proof, not billing.
+     */
+    private fun ledgerNote() {
+        runCatching {
+            val now = SystemClock.elapsedRealtime()
+            val cur = if (saverAsleep) "sleep" else if (movingProfile) "live" else "eco"
+            val p = getSharedPreferences(LEDGER_PREFS, Context.MODE_PRIVATE)
+            val day = System.currentTimeMillis() / 86_400_000L
+            if (p.getLong("day", -1L) != day) {
+                p.edit().clear().putLong("day", day).apply()
+            }
+            if (ledgerStamp != 0L) {
+                val dt = (now - ledgerStamp).coerceAtLeast(0L)
+                val key = ledgerState.ifEmpty { cur }
+                p.edit().putLong(key, p.getLong(key, 0L) + dt).apply()
+            }
+            ledgerState = cur
+            ledgerStamp = now
+        }
+    }
+
     override fun onDestroy() {
+        ledgerNote()
         scopeJob.cancel()
         TripEngine.onTripStarted = null
+        // Saver dies with the service: cancel the wake trigger so a dead
+        // service never wakes; the cloud flag clears in setSharing(false).
+        runCatching {
+            val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            val t = saverTrigger
+            val sn = saverSensor
+            if (sm != null && t != null && sn != null) sm.cancelTriggerSensor(t, sn)
+        }
+        saverTrigger = null
+        saverSensor = null
+        saverAsleep = false
+        saverPrefs().edit().putBoolean("asleep", false).apply()
+        // Countdown lives in CrashGuard's own scope, so a dead service
+        // can't lose a pending SOS — only the sensor stands down here.
+        CrashGuard.setArmed(this, false)
         runCatching {
             LocationServices.getFusedLocationProviderClient(this)
                 .removeLocationUpdates(callback)

@@ -89,6 +89,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import com.example.moneytracker.sync.Checkin
 import com.example.moneytracker.sync.FamilySync
+import com.example.moneytracker.tracking.LocationShareService
 import com.example.moneytracker.traffic.getHomePlaceId
 import com.example.moneytracker.traffic.getWorkPlaceId
 import com.example.moneytracker.traffic.saveHomePlaceId
@@ -517,7 +518,16 @@ fun FamilyScreen(session: SessionViewModel) {
                         focusUid = uid
                         focusSeq++
                     },
-                    onRename = { renameName = it }
+                    onRename = { renameName = it },
+                    sharing = sharing,
+                    onSaver = {
+                        // Cloud flag decides the direction; the service
+                        // no-ops both ways through flag lag, so a wrong
+                        // guess here is harmless.
+                        val asleep = me?.uid?.let { locations[it]?.saver } == true
+                        if (asleep) LocationShareService.wakeNow(context)
+                        else LocationShareService.sleepNow(context)
+                    }
                 )
                 1 -> HistoryPanel(
                     memberUids = memberUids,
@@ -831,7 +841,9 @@ private fun MembersList(
     onWake: (String, String) -> Unit,
     onBuzz: (String, String) -> Unit,
     onFocus: (String) -> Unit,
-    onRename: (String) -> Unit
+    onRename: (String) -> Unit,
+    sharing: Boolean,
+    onSaver: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -889,7 +901,9 @@ private fun MembersList(
                     onBuzz = { onBuzz(uid, displayName) },
                     onFocus = { onFocus(uid) },
                     canRename = uid == myUid,
-                    onRename = { onRename(displayName) }
+                    onRename = { onRename(displayName) },
+                    showSaver = uid == myUid && sharing,
+                    onSaver = onSaver
                 )
             }
         }
@@ -910,7 +924,9 @@ private fun MemberRow(
     onBuzz: () -> Unit,
     onFocus: () -> Unit,
     canRename: Boolean,
-    onRename: () -> Unit
+    onRename: () -> Unit,
+    showSaver: Boolean,
+    onSaver: () -> Unit
 ) {
     val context = LocalContext.current
     Card(
@@ -977,10 +993,12 @@ private fun MemberRow(
                     val speedBit = if (speedKmh >= 0 && (live || act != "still")) {
                         " · $speedKmh km/h"
                     } else ""
-                    val statusLine = if (live) {
+                    // Saver (v2.95): asleep phone shows the tag, never fake-Live.
+                    val saverBit = if (location.saver) "🌱 Saver on · " else ""
+                    val statusLine = if (live && !location.saver) {
                         "🟢 Live · ${activityEmoji(act)}${activityLabel(act)}$speedBit"
                     } else {
-                        "${activityEmoji(act)}${activityLabel(act)}$speedBit · ${timeAgo(location.updatedAt)}"
+                        "$saverBit${activityEmoji(act)}${activityLabel(act)}$speedBit · ${timeAgo(location.updatedAt)}"
                     }
                     Text(
                         statusLine,
@@ -1016,6 +1034,12 @@ private fun MemberRow(
                 }
             }
             if (location != null) {
+                // Saver toggle (v2.95): my card only — sleep now / wake now.
+                if (showSaver) {
+                    TextButton(onClick = onSaver) {
+                        Text("🌱")
+                    }
+                }
                 TextButton(
                     onClick = {
                         val uri = Uri.parse(

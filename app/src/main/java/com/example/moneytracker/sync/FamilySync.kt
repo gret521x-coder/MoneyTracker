@@ -55,7 +55,9 @@ data class MemberLocation(
     val updatedAt: Long = 0L,
     val activity: String = "",
     val battery: Int = -1,
-    val speedMps: Float = -1f
+    val speedMps: Float = -1f,
+    // Saver mode (v2.95): phone asleep after 7 min still; pin shows 🌱.
+    val saver: Boolean = false
 )
 
 data class Place(
@@ -134,7 +136,10 @@ data class SosAlert(
     val lat: Double = 0.0,
     val lng: Double = 0.0,
     val battery: Int = -1,
-    val at: Long = 0L
+    val at: Long = 0L,
+    // Crash guard (v2.95): kind="crash" + impact G. Old docs read as "".
+    val kind: String = "",
+    val maxG: Float = 0f
 )
 
 data class Bill(
@@ -561,6 +566,8 @@ object FamilySync {
             ensureActivityUpdates(appContext)
         } else {
             LocationShareService.stop(appContext)
+            // Saver off with sharing: no stale 🌱 on a dark pin.
+            scope.launch { publishSaver(false) }
             runCatching {
                 ActivityRecognition.getClient(appContext)
                     .removeActivityUpdates(activityPendingIntent(appContext))
@@ -814,6 +821,37 @@ object FamilySync {
         }
     }
 
+    /** Saver flag (v2.95): asleep phone tags its pin 🌱; wake clears it. */
+    suspend fun publishSaver(saver: Boolean) {
+        if (!ready()) return
+        val uid = currentUid() ?: return
+        runCatching {
+            locationsCol().document(uid).set(
+                mapOf(
+                    "saver" to saver,
+                    "saverAt" to System.currentTimeMillis()
+                ),
+                SetOptions.merge()
+            ).await()
+        }
+    }
+
+    /**
+     * Saver sleep (v2.95): stop activity sensing; the significant-motion
+     * trigger owns the wake-up. Wake path re-arms via ensureActivityUpdates.
+     */
+    fun pauseActivityUpdates(context: Context) {
+        val appContext = context.applicationContext
+        runCatching {
+            ActivityRecognition.getClient(appContext)
+                .removeActivityUpdates(activityPendingIntent(appContext))
+        }
+        runCatching {
+            ActivityRecognition.getClient(appContext)
+                .removeActivityTransitionUpdates(transitionPendingIntent(appContext))
+        }
+    }
+
     // ---------- saved places ----------
 
     suspend fun addPlace(name: String, lat: Double, lng: Double, radius: Int): Boolean {
@@ -885,7 +923,13 @@ object FamilySync {
 
     // ---------- SOS + battery alerts ----------
 
-    suspend fun sendSos(lat: Double, lng: Double, battery: Int): Boolean {
+    suspend fun sendSos(
+        lat: Double,
+        lng: Double,
+        battery: Int,
+        kind: String = "",
+        maxG: Float = 0f
+    ): Boolean {
         if (!ready()) return false
         val uid = currentUid() ?: return false
         return runCatching {
@@ -896,7 +940,9 @@ object FamilySync {
                     "lat" to lat,
                     "lng" to lng,
                     "battery" to battery,
-                    "at" to System.currentTimeMillis()
+                    "at" to System.currentTimeMillis(),
+                    "kind" to kind,
+                    "maxG" to maxG
                 )
             ).await()
         }.isSuccess
@@ -969,7 +1015,14 @@ object FamilySync {
         }
     }
 
-    private fun showSosNotification(name: String) {
+    private fun showSosNotification(name: String, kind: String = "", maxG: Float = 0f) {
+        // Crash copy (v2.95): family sees impact severity at a glance.
+        val sosTitle = if (kind == "crash") "\uD83D\uDEA8 Possible crash — $name" else "\uD83C\uDD98 SOS from $name"
+        val sosText = if (kind == "crash" && maxG > 0) {
+            "Impact ${"%.1f".format(maxG)}G · tap to open the map."
+        } else {
+            "Tap to open the family map."
+        }
         runCatching {
             val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
@@ -989,8 +1042,8 @@ object FamilySync {
                 app, 1, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(app, "sos")
-                .setContentTitle("\uD83C\uDD98 SOS from $name")
-                .setContentText("Tap to open the family map.")
+                .setContentTitle(sosTitle)
+                .setContentText(sosText)
                 .setSmallIcon(com.example.moneytracker.R.drawable.ic_notif_pin)
                 .setContentIntent(pending)
                 .setAutoCancel(true)
@@ -1990,7 +2043,8 @@ object FamilySync {
                     updatedAt = (data["updatedAt"] as? Number)?.toLong() ?: 0L,
                     activity = data["activity"] as? String ?: "",
                     battery = (data["battery"] as? Number)?.toInt() ?: -1,
-                    speedMps = (data["speed"] as? Number)?.toFloat() ?: -1f
+                    speedMps = (data["speed"] as? Number)?.toFloat() ?: -1f,
+                    saver = data["saver"] as? Boolean ?: false
                 )
             }
         }
@@ -2077,7 +2131,9 @@ object FamilySync {
                         lat = (data["lat"] as? Number)?.toDouble() ?: 0.0,
                         lng = (data["lng"] as? Number)?.toDouble() ?: 0.0,
                         battery = (data["battery"] as? Number)?.toInt() ?: -1,
-                        at = at
+                        at = at,
+                        kind = data["kind"] as? String ?: "",
+                        maxG = (data["maxG"] as? Number)?.toFloat() ?: 0f
                     )
                 } else null
                 val lastSeen = prefs().getLong(KEY_LAST_SOS, 0L)
@@ -2088,7 +2144,9 @@ object FamilySync {
                     (data?.get("uid") as? String) != currentUid()
                 ) {
                     showSosNotification(
-                        (data?.get("name") as? String)?.takeIf { it.isNotBlank() } ?: "Family"
+                        (data?.get("name") as? String)?.takeIf { it.isNotBlank() } ?: "Family",
+                        (data?.get("kind") as? String) ?: "",
+                        (data?.get("maxG") as? Number)?.toFloat() ?: 0f
                     )
                 }
             }

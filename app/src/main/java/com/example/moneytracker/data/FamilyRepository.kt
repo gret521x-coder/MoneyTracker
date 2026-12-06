@@ -57,17 +57,6 @@ class FamilyRepository(private val app: Application) {
         FamilySync.pushDeleteTransaction(transaction.remoteId)
     }
 
-    // Personal recurring rules (v2.94): local only, never synced.
-    suspend fun listRules(): List<RecurringRule> = dao.listRules()
-
-    suspend fun saveRule(rule: RecurringRule) = writeMutex.withLock {
-        dao.saveRule(rule)
-    }
-
-    suspend fun deleteRule(rule: RecurringRule) = writeMutex.withLock {
-        dao.deleteRule(rule.id)
-    }
-
     suspend fun setBudget(month: String, limitCentavos: Long?) {
         // Diff-before-write: an unchanged value on a synced month skips
         // the cloud write. Unsynced months always push (offline-first row).
