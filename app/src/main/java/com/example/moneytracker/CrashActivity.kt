@@ -63,6 +63,7 @@ private fun CrashScreen(onDone: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val until by CrashGuard.countdownUntil.collectAsState()
     val test by CrashGuard.testMode.collectAsState()
+    val outcome by CrashGuard.outcome.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -122,8 +123,15 @@ private fun CrashScreen(onDone: () -> Unit) {
                 Text("I'M OK — CANCEL", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
         } else {
+            // Honest end-state (v2.96 H1): sent, queued, or cancelled.
+            val endText = when {
+                test -> "Test passed ✓"
+                outcome == CrashGuard.Outcome.SENT -> "SOS sent to family ✓"
+                outcome == CrashGuard.Outcome.QUEUED -> "No signal — SOS queued"
+                else -> "Cancelled — no SOS sent"
+            }
             Text(
-                if (test) "Test passed ✓" else "SOS sent to family ✓",
+                endText,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )

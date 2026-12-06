@@ -40,7 +40,7 @@ family can read.
 - **Count down to payday** — cutoff-based pacing ("₱X/day max until payday")
 - **Keep envelopes** — separate Savings pot and a revolving credit line (available vs borrowed)
 - **Pay the bills** — incl. prepaid Kload top-ups with real GCash/Maya fee schedules
-- **Automate the boring parts** — salary and recurring bills post themselves
+- **Automate the boring parts** — toggle Auto on a bill and it logs itself on the due day
 - **Never lose anything** — undo deletes, JSON export/import backups, offline-first
 
 ## 🗺️ What you can do on the map
@@ -51,6 +51,8 @@ family can read.
 - **Get arrival alerts** — "Mama arrived at Home" / "Papa left Work", with Home & Work tags
 - **Beat the traffic** — live TomTom route with jam colors + ETA to Home/Work or any tapped member
 - **Stay safe** — overspeed pings, low-battery alerts, check-ins, and an 🆘 SOS button with live location
+- **Crash guard** — heavy impacts start a 60-second countdown you can cancel; silence sends your family a crash SOS with the impact force
+- **Battery saver** — 7 still minutes puts tracking to sleep (🌱 on your pin); motion wakes it in seconds, with a manual toggle on your card
 - **Go off-grid** — free offline-capable maps, no Google account or key needed
 
 ## ⏰ Wake-ups & safety nets
