@@ -1022,6 +1022,8 @@ private fun Dashboard(
     val savingsLoaded by FamilySync.savingsLoaded.collectAsState()
     val loanableLoaded by FamilySync.loanableLoaded.collectAsState()
     val loanedLoaded by FamilySync.loanedLoaded.collectAsState()
+    var heroTab by rememberSaveable { mutableIntStateOf(0) } // 0 Balance, 1 Savings, 2 Credits
+    var hidden by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1094,8 +1096,6 @@ private fun Dashboard(
             }
         }
         item {
-            var heroTab by rememberSaveable { mutableIntStateOf(0) } // 0 Balance, 1 Savings, 2 Credits
-            var hidden by rememberSaveable { mutableStateOf(false) }
             var monthMenu by remember { mutableStateOf(false) }
             EnterIn(60) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
