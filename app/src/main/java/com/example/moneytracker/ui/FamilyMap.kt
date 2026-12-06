@@ -797,9 +797,9 @@ fun FamilyMap(
         }
     }
 
-    // Follow-trip loop (v2.89): refetch every 60 s from the member's LIVE spot
-    // when they've moved 75 m+ (or 3 min stale) — the line shrinks as they go.
-    // Auto-stops inside the destination circle. ~1 TomTom call/min while live.
+    // Follow-trip loop (v2.89, stop rules v2.91): refetch every 60 s from the
+    // member's LIVE spot when moved 75 m+ (or 3 min stale) — the line shrinks.
+    // Auto-stops inside the circle, after 120 fetches, or 15 min stale.
     val latestLocations by rememberUpdatedState(locations)
     LaunchedEffect(followUid, followDest) {
         val uid = followUid
@@ -811,10 +811,18 @@ fun FamilyMap(
         var lastLat = Double.NaN
         var lastLng = Double.NaN
         var lastAt = 0L
+        var fetches = 0
         while (true) {
             val live = latestLocations[uid]
             val key = getTomTomKey(context)
             if (live != null && key.isNotBlank() && !offlineMode) {
+                // H1 stop rule (v2.91): no fresh fix in 15 min → stop, don't burn quota.
+                if (System.currentTimeMillis() - live.updatedAt > 15 * 60_000L) {
+                    Toast.makeText(context, "🧭 Follow stopped: no fresh location from $followName", Toast.LENGTH_LONG).show()
+                    followRoute = null
+                    followUid = null
+                    followDest = null
+                }
                 val toDest = GeoPoint(live.lat, live.lng)
                     .distanceToAsDouble(GeoPoint(dest.lat, dest.lng))
                 if (toDest <= dest.radius) {
@@ -827,11 +835,20 @@ fun FamilyMap(
                     else GeoPoint(lastLat, lastLng).distanceToAsDouble(GeoPoint(live.lat, live.lng))
                     val now = System.currentTimeMillis()
                     if (followRoute == null || moved > 75 || now - lastAt > 180_000L) {
-                        fetchCommuteRoute(live.lat, live.lng, dest.lat, dest.lng, key, "→ ${dest.name}")?.let {
-                            followRoute = it
-                            lastLat = live.lat
-                            lastLng = live.lng
-                            lastAt = now
+                        // H1 stop rule (v2.91): 120-fetch cap (~2 h of live trip).
+                        if (fetches >= 120) {
+                            Toast.makeText(context, "🧭 Follow stopped: trip ran long — start it again if needed", Toast.LENGTH_LONG).show()
+                            followRoute = null
+                            followUid = null
+                            followDest = null
+                        } else {
+                            fetches++
+                            fetchCommuteRoute(live.lat, live.lng, dest.lat, dest.lng, key, "→ ${dest.name}")?.let {
+                                followRoute = it
+                                lastLat = live.lat
+                                lastLng = live.lng
+                                lastAt = now
+                            }
                         }
                     }
                 }
