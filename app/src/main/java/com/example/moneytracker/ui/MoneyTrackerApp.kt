@@ -255,6 +255,7 @@ fun MoneyTrackerApp(
     val snackbarHostState = remember { SnackbarHostState() }
     var lastDeleted by remember { mutableStateOf<TransactionEntity?>(null) }
     var pendingDupTx by remember { mutableStateOf<TransactionEntity?>(null) }
+    var dupFromAi by remember { mutableStateOf(false) }
     var dupMatches by remember { mutableStateOf<List<TransactionEntity>>(emptyList()) }
     var showDupDialog by remember { mutableStateOf(false) }
 
@@ -554,7 +555,20 @@ fun MoneyTrackerApp(
                         }
                     )
                 } else {
-                    AiScreen(state = state, onDraft = { aiDrafts = it; aiTotal = it.size })
+                    AiScreen(state = state, onDraft = { list ->
+                        // AI dedupe (v2.88): drop rows already saved (type+amount+day).
+                        val fresh = list.filter { d ->
+                            state.allTransactions.none { t ->
+                                t.type == d.type && t.amountCentavos == d.amountCentavos && t.epochDay == d.epochDay
+                            }
+                        }
+                        val skipped = list.size - fresh.size
+                        if (skipped > 0) {
+                            Toast.makeText(context, "Skipped $skipped already-saved row" + if (skipped == 1) "" else "s", Toast.LENGTH_SHORT).show()
+                        }
+                        aiDrafts = fresh
+                        aiTotal = fresh.size
+                    })
                 }
             }
         }
@@ -576,8 +590,23 @@ fun MoneyTrackerApp(
             titleSuffix = if (aiTotal > 1) " (${aiTotal - queue.size + 1} of $aiTotal)" else "",
             onDismiss = { aiDrafts = emptyList() },
             onSave = {
-                viewModel.saveWithPots(it, null)
-                aiDrafts = queue.drop(1)
+                // Queue dupe check (v2.88): same guard as the manual form.
+                val matches = if (it.type == TYPE_INCOME || it.type == TYPE_EXPENSE) {
+                    state.allTransactions.filter { t ->
+                        t.type == it.type && t.amountCentavos == it.amountCentavos &&
+                            t.category == it.category && t.note == it.note &&
+                            t.epochDay in (it.epochDay - 1)..it.epochDay
+                    }
+                } else emptyList()
+                if (matches.isNotEmpty()) {
+                    pendingDupTx = it
+                    dupMatches = matches
+                    dupFromAi = true
+                    showDupDialog = true
+                } else {
+                    viewModel.saveWithPots(it, null)
+                    aiDrafts = queue.drop(1)
+                }
             }
         )
     }
@@ -618,7 +647,7 @@ fun MoneyTrackerApp(
     val dupTx = pendingDupTx
     if (showDupDialog && dupTx != null) {
         AlertDialog(
-            onDismissRequest = { showDupDialog = false },
+            onDismissRequest = { showDupDialog = false; dupFromAi = false },
             title = { Text("Possible double entry?") },
             text = {
                 val first = dupMatches.firstOrNull()
@@ -639,13 +668,16 @@ fun MoneyTrackerApp(
                         pendingDupTx = null
                         showDupDialog = false
                         showTransactionDialog = false
+                        // AI queue (v2.88): confirmed dupe still advances the batch.
+                        if (dupFromAi) aiDrafts = aiDrafts.drop(1)
+                        dupFromAi = false
                     }
                 ) {
                     Text("Save anyway")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDupDialog = false }) {
+                TextButton(onClick = { showDupDialog = false; dupFromAi = false }) {
                     Text("Keep one")
                 }
             }
