@@ -91,9 +91,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -2036,26 +2037,30 @@ private fun TransactionRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 /** M3 (v2.92): AI queue across rotation — entity as a Bundle-safe field list. */
-private val AiDraftSaver = listSaver<List<TransactionEntity>, List<Any>>(
-    save = { drafts ->
-        drafts.map { d ->
-            listOf(d.id, d.amountCentavos, d.type, d.category, d.epochDay, d.note, d.remoteId, d.updatedAt, d.owner)
-        }
+private val AiDraftSaver = Saver<MutableState<List<TransactionEntity>>, ArrayList<List<Any>>>(
+    save = { state ->
+        ArrayList(
+            state.value.map { d ->
+                listOf(d.id, d.amountCentavos, d.type, d.category, d.epochDay, d.note, d.remoteId, d.updatedAt, d.owner)
+            }
+        )
     },
     restore = { lists ->
-        lists.map { l ->
-            TransactionEntity(
-                id = l[0] as Long,
-                amountCentavos = l[1] as Long,
-                type = l[2] as String,
-                category = l[3] as String,
-                epochDay = l[4] as Long,
-                note = l[5] as String,
-                remoteId = (l.getOrNull(6) as? String) ?: "",
-                updatedAt = (l.getOrNull(7) as? Long) ?: 0L,
-                owner = (l.getOrNull(8) as? String) ?: ""
-            )
-        }
+        mutableStateOf(
+            lists.map { l ->
+                TransactionEntity(
+                    id = l[0] as Long,
+                    amountCentavos = l[1] as Long,
+                    type = l[2] as String,
+                    category = l[3] as String,
+                    epochDay = l[4] as Long,
+                    note = l[5] as String,
+                    remoteId = (l.getOrNull(6) as? String) ?: "",
+                    updatedAt = (l.getOrNull(7) as? Long) ?: 0L,
+                    owner = (l.getOrNull(8) as? String) ?: ""
+                )
+            }
+        )
     }
 )
 
