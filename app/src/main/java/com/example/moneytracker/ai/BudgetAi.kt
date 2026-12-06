@@ -298,6 +298,17 @@ data class TxDraft(
 )
 
 /** Strict JSON parse of text (+ optional photo) into TxDrafts — batch, max 20 (v2.86). */
+/** ATM rule (v2.88): a 518 withdrawal is an 18 fee expense, not 518 spending. */
+private fun adjustWithdrawal(d: TxDraft): TxDraft? {
+    if (d.type != "EXPENSE") return d
+    val n = d.note.lowercase()
+    if (!n.contains("atm") && !n.contains("withdraw")) return d
+    val fee = (d.amountCentavos / 100 % 100).toInt()
+    if (fee == 0) return null // Round cash pull — moved, not spent.
+    if (fee !in 5..20) return d // Outside fee range — leave the row alone.
+    return d.copy(amountCentavos = fee * 100L, note = "ATM fee")
+}
+
 suspend fun parseTransactions(
     context: Context,
     text: String?,
@@ -320,6 +331,7 @@ suspend fun parseTransactions(
         "note is short: merchant + what (max 8 words), no emoji. " +
         "daysAgo 0 = today (${LocalDate.now()}), 1 = yesterday, etc — match each row's date header when shown. " +
         "Only skip balance/total rows and literally identical repeats — different date or amount is a REAL separate row. " +
+        "ATM withdrawals: output the FULL shown amount; the app computes the fee itself. " +
         "If no clear transaction exists, reply exactly: NONE"
     val candidates = listOf(model) + KNOWN_MODELS.map { it.first }.filter { it != model }
     for (m in candidates) {
@@ -351,7 +363,7 @@ suspend fun parseTransactions(
                     note = o.optString("note", "").take(80),
                     daysAgo = o.optInt("daysAgo", 0).coerceIn(0, 365)
                 )
-            }.take(20)
+            }.mapNotNull { adjustWithdrawal(it) }.take(20)
         }.getOrNull() ?: continue
         if (drafts.isEmpty()) continue
         return@withContext drafts
