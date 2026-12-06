@@ -70,6 +70,11 @@ object CrashGuard {
     private var pending: PendingCrash? = null
     private var appCtx: Context? = null
 
+    // Battery micros (v2.95): 50 Hz sampling must not touch prefs per
+    // sample — in-memory gates, prefs only on real change.
+    @Volatile private var memMaxG = -1f
+    @Volatile private var memEnabled: Boolean? = null
+
     // Detection state — always under [lock].
     private val lock = Any()
     private var sensorOn = false
@@ -89,6 +94,7 @@ object CrashGuard {
         prefs(context).getBoolean(KEY_ON, true)
 
     fun setEnabled(context: Context, on: Boolean) {
+        memEnabled = on
         prefs(context).edit().putBoolean(KEY_ON, on).apply()
         if (!on) {
             setArmed(context, false)
@@ -101,10 +107,15 @@ object CrashGuard {
         prefs(context).getInt(KEY_MAXG, 0) / 100f
 
     fun resetMaxG(context: Context) {
+        memMaxG = 0f
         prefs(context).edit().putInt(KEY_MAXG, 0).apply()
     }
 
     private fun recordMaxG(context: Context, g: Float) {
+        // -1 = unloaded: seed from prefs once, then gate in memory.
+        if (memMaxG < 0f) memMaxG = prefs(context).getInt(KEY_MAXG, 0) / 100f
+        if (g <= memMaxG) return
+        memMaxG = g
         val c = (g * 100).toInt().coerceAtLeast(0)
         val p = prefs(context)
         if (c > p.getInt(KEY_MAXG, 0)) p.edit().putInt(KEY_MAXG, c).apply()
@@ -116,7 +127,8 @@ object CrashGuard {
      */
     fun setArmed(context: Context, active: Boolean) {
         val app = context.applicationContext
-        val want = active && isEnabled(app)
+        val enabled = memEnabled ?: isEnabled(app).also { memEnabled = it }
+        val want = active && enabled
         synchronized(lock) {
             armedTrip = active
             if (want == sensorOn) return

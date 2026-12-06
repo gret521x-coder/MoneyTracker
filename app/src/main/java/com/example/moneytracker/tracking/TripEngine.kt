@@ -17,6 +17,14 @@ import kotlin.math.roundToInt
  *   sustained speed, so parked phones never start trips) — or a single fix
  *   at 15+ km/h, which drift can't fake either.
  * - Trip ENDS after 3+ min below 3 km/h (red lights don't end trips).
+ * - Blind fixes (accuracy > 100 m, no speed) count as STOPPED while
+ *   recording (v2.95): GPS can't prove motion in a garage/tunnel, so the
+ *   trip ends instead of sticking forever — a stuck trip pins LIVE GPS +
+ *   the crash sensor and blocks saver sleep. A tunnel just splits one
+ *   drive into two segments.
+ * - Absolute 12 h cap (v2.95): backstop against any other stuck path. A
+ *   real drive segments at every 3-min stop anyway, so the cap only ever
+ *   hits pathological cases.
  * - Trips under 300 m or 60 s are discarded (parking-lot shuffles).
  * - Teleport segments over 500 m don't count toward distance.
  * - Fixes worse than 100 m accuracy are ignored entirely.
@@ -41,6 +49,8 @@ object TripEngine {
     private const val MAX_SEG_M = 500f
     private const val MAX_ACC_M = 100f
     private const val RESUME_WINDOW_MS = 30 * 60_000L
+    /** Absolute backstop: no trip outlives 12 h (v2.95 stuck-trip fix). */
+    private const val MAX_TRIP_MS = 12 * 60 * 60 * 1000L
 
     private var recording = false
     private var startAt = 0L
@@ -76,9 +86,29 @@ object TripEngine {
         speedMps: Float,
         accuracyM: Float
     ): Trip? {
-        if (accuracyM > MAX_ACC_M) return null
+        if (accuracyM > MAX_ACC_M) {
+            // GPS blind (garage/tunnel/dead zone): unproven motion counts
+            // as STOPPED mid-trip (v2.95 stuck-trip fix) — position still
+            // remembered for continuity either way.
+            if (recording) {
+                val done = noteRecordingFix(stopped = true)
+                updateLast(lat, lng, time)
+                afterFix(context, done)
+                return done
+            }
+            updateLast(lat, lng, time)
+            maybePersist(context)
+            return null
+        }
         if (speedMps < 0) {
-            // No speed info: freeze state, but remember position for continuity.
+            // No speed info: same rule — a recording trip's stop clock
+            // still advances, since motion can't be proven.
+            if (recording) {
+                val done = noteRecordingFix(stopped = true)
+                updateLast(lat, lng, time)
+                afterFix(context, done)
+                return done
+            }
             updateLast(lat, lng, time)
             maybePersist(context)
             return null
@@ -98,24 +128,45 @@ object TripEngine {
         } else {
             if (speedMps > maxMps) maxMps = speedMps
             appendPoint(lat, lng, time)
-            if (kmh < STOP_KMH) {
-                if (stopSince == 0L) stopSince = time
-                if (time - stopSince > STOP_GRACE_MS) {
-                    finished = finishTrip(stopSince)
-                    reset()
-                }
-            } else {
-                stopSince = 0L
-            }
+            finished = noteRecordingFix(stopped = kmh < STOP_KMH)
         }
         updateLast(lat, lng, time)
+        afterFix(context, finished)
+        return finished
+    }
+
+    /**
+     * Advances a recording trip by one fix. Wall-clock stop timer (immune
+     * to frozen GPS time) + absolute duration cap (backstop against any
+     * other stuck path). Called only under the onFix monitor.
+     */
+    private fun noteRecordingFix(stopped: Boolean): Trip? {
+        val now = System.currentTimeMillis()
+        if (now - startAt > MAX_TRIP_MS) {
+            val done = finishTrip(now)
+            reset()
+            return done
+        }
+        if (stopped) {
+            if (stopSince == 0L) stopSince = now
+            if (now - stopSince > STOP_GRACE_MS) {
+                val done = finishTrip(stopSince)
+                reset()
+                return done
+            }
+        } else {
+            stopSince = 0L
+        }
+        return null
+    }
+
+    private fun afterFix(context: Context, finished: Trip?) {
         if (finished != null) {
             persistNow = false
             persist(context)
         } else {
             maybePersist(context)
         }
-        return finished
     }
 
     /**

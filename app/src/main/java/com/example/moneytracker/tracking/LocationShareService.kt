@@ -59,6 +59,14 @@ class LocationShareService : Service() {
         // Saver mode (v2.95): stillness budget + GPS standstill bar.
         private const val SAVER_STILL_MS = 7 * 60 * 1000L
         private const val SAVER_STILL_MPS = 0.8f
+        // Blip budget (v2.95): right after a wake, 2 still minutes re-sleep
+        // (the motion was a vibration, not a journey). Any real motion
+        // restores the full 7 min budget.
+        private const val SAVER_BLIP_MS = 2 * 60 * 1000L
+        // Still-freeze (v2.95): a known standstill publishes at most every
+        // 5 min — identical coords every 30 s is pure radio waste.
+        private const val STILL_FREEZE_MS = 5 * 60 * 1000L
+        private const val LEDGER_PREFS = "tracker_ledger"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(
@@ -92,6 +100,16 @@ class LocationShareService : Service() {
                 .setAction(ACTION_WAKE)
             ContextCompat.startForegroundService(context, intent)
         }
+
+        /** Tracker ledger for settings: (liveMs, ecoMs, sleepMs) today. */
+        fun readLedger(context: Context): Triple<Long, Long, Long> = runCatching {
+            val p = context.getSharedPreferences(LEDGER_PREFS, Context.MODE_PRIVATE)
+            if (p.getLong("day", -1L) != System.currentTimeMillis() / 86_400_000L) {
+                Triple(0L, 0L, 0L)
+            } else {
+                Triple(p.getLong("live", 0L), p.getLong("eco", 0L), p.getLong("sleep", 0L))
+            }
+        }.getOrDefault(Triple(0L, 0L, 0L))
     }
 
     private val scopeJob = SupervisorJob()
@@ -156,15 +174,14 @@ class LocationShareService : Service() {
                 if (tripOn) {
                     CrashGuard.onFix(applicationContext, speed * 3.6f, true, loc.latitude, loc.longitude, battery)
                 }
-                // Saver mode (v2.95): GPS-still + AR-still (ECO profile) +
-                // no trip + no live crash countdown. Unknown speed (-1)
-                // never sleeps — only a KNOWN standstill counts.
-                this@LocationShareService.noteStillBatch(
-                    speed in 0f..SAVER_STILL_MPS &&
-                        !movingProfile &&
-                        !TripEngine.isActive() &&
-                        CrashGuard.countdownUntil.value <= System.currentTimeMillis()
-                )
+                // Saver stillness (v2.95): one predicate feeds the sleep
+                // vote AND the still-freeze publish gate below. Unknown
+                // speed (-1) never counts — only a KNOWN standstill.
+                val stillBatch = speed in 0f..SAVER_STILL_MPS &&
+                    !movingProfile &&
+                    !TripEngine.isActive() &&
+                    CrashGuard.countdownUntil.value <= System.currentTimeMillis()
+                this@LocationShareService.noteStillBatch(stillBatch)
                 // Pin filters (v2.77): the family sees pinLat/pinLng, never
                 // raw fixes — kills visible jumping while stationary.
                 // Trips/geofence above already used raw fixes (own guards).
@@ -232,10 +249,26 @@ class LocationShareService : Service() {
                         FamilySync.publishDriveEvent("overspeed", kmh = (speed * 3.6f).toInt())
                     }
                 }
-                FamilySync.publishLocation(pinLat, pinLng, battery, speed, inferred, accuracy)
+                // Still-freeze (v2.95): a known standstill publishes at
+                // most every 5 min. The pin stays honest ("Still · x min
+                // ago"); arrivals still compute locally every batch, and an
+                // edge crossing forces a fresh publish right below.
+                val nowMs = System.currentTimeMillis()
+                val frozen = stillBatch && lastPublishAt != 0L &&
+                    nowMs - lastPublishAt < STILL_FREEZE_MS
+                if (!frozen) {
+                    FamilySync.publishLocation(pinLat, pinLng, battery, speed, inferred, accuracy)
+                    lastPublishAt = nowMs
+                }
                 // Fence follows the filtered pin (v2.80): what the family
                 // sees crossing the edge is exactly what fires arrived/left.
-                checkArrivals(pinLat, pinLng)
+                val edgeFired = checkArrivals(pinLat, pinLng)
+                if (edgeFired && frozen) {
+                    // Drift nudged the pin across an edge mid-freeze: the
+                    // arrival event fired, so the pin must match it now.
+                    FamilySync.publishLocation(pinLat, pinLng, battery, speed, inferred, accuracy)
+                    lastPublishAt = System.currentTimeMillis()
+                }
                 checkBatteryAlert(battery)
             }
         }
@@ -249,9 +282,12 @@ class LocationShareService : Service() {
     /** Consecutive inside readings per place — entries need 2 to fire (v2.76). */
     private val enterVotes = mutableMapOf<String, Int>()
 
-    /** Publisher-side geofence: arriving at a saved place alerts the family. */
-    private fun checkArrivals(lat: Double, lng: Double) {
-        if (placesCache.isEmpty()) return
+    /**
+     * Publisher-side geofence: arriving at a saved place alerts the family.
+     * Returns true when an edge fired (still-freeze forces a publish then).
+     */
+    private fun checkArrivals(lat: Double, lng: Double): Boolean {
+        if (placesCache.isEmpty()) return false
         val results = FloatArray(1)
         // Edge-triggered both ways (v2.80): the pin crossing the circle
         // edge IS the event. Both directions need 2 consecutive fixes so
@@ -312,6 +348,7 @@ class LocationShareService : Service() {
             insideNow = inside.toMutableSet()
             geoPrefs().edit().putStringSet("inside", insideNow).apply()
         }
+        return entered.isNotEmpty() || exited.isNotEmpty()
     }
 
     /** Alert the family once each at 15/10/5% battery; re-arms above 20%. */
@@ -338,6 +375,12 @@ class LocationShareService : Service() {
     private var saverTrigger: TriggerEventListener? = null
     private var saverSensor: Sensor? = null
     private var stillSinceElapsed = 0L
+    private var stillBudgetMs = SAVER_STILL_MS
+    private var lastPublishAt = 0L
+    // Tracker ledger (v2.95): field proof of the battery fix — time per
+    // state per day, shown in Account settings.
+    private var ledgerState = ""
+    private var ledgerStamp = 0L
     private var placesCache: List<Place> = emptyList()
     private var insideNow: MutableSet<String> = mutableSetOf()
     private var collectingPlaces = false
@@ -424,6 +467,7 @@ class LocationShareService : Service() {
         // Mid-sleep ECO refresh: stay asleep (wake paths above already
         // cleared the flag when GPS is actually wanted).
         if (!saverAsleep) startUpdates()
+        ledgerNote()
         return START_STICKY
     }
 
@@ -486,15 +530,19 @@ class LocationShareService : Service() {
 
     private fun saverPrefs() = getSharedPreferences("saver_mode", Context.MODE_PRIVATE)
 
-    /** One GPS batch votes still-or-not; 7 straight still minutes sleep. */
+    /**
+     * One GPS batch votes still-or-not; a full budget of straight still
+     * minutes sleeps. Any real motion restores the full 7 min budget.
+     */
     private fun noteStillBatch(still: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (!still || saverAsleep) {
             stillSinceElapsed = now
+            stillBudgetMs = SAVER_STILL_MS
             return
         }
         if (stillSinceElapsed == 0L) stillSinceElapsed = now
-        if (now - stillSinceElapsed >= SAVER_STILL_MS) enterSaver()
+        if (now - stillSinceElapsed >= stillBudgetMs) enterSaver()
     }
 
     /** Everything stops: GPS off, activity sensing off, motion trigger on. */
@@ -530,6 +578,7 @@ class LocationShareService : Service() {
         CrashGuard.setArmed(this, false)
         refreshNotif()
         scope.launch { FamilySync.publishSaver(true) }
+        ledgerNote()
         return true
     }
 
@@ -583,7 +632,12 @@ class LocationShareService : Service() {
         saverAsleep = false
         saverPrefs().edit().putBoolean("asleep", false).apply()
         stillSinceElapsed = SystemClock.elapsedRealtime()
+        // Blip budget: re-sleep fast if the wake was a vibration, not a
+        // journey — and force a fresh pin publish on the next batch.
+        stillBudgetMs = SAVER_BLIP_MS
+        lastPublishAt = 0L
         if (wasAsleep) scope.launch { FamilySync.publishSaver(false) }
+        ledgerNote()
     }
 
     private fun refreshNotif() {
@@ -593,7 +647,33 @@ class LocationShareService : Service() {
         }
     }
 
+    /**
+     * Tracker ledger (v2.95): credits elapsed time to the previous state's
+     * bucket (LIVE/ECO/SLEEP) per day. Called on every transition; steady
+     * states credit at the next transition, so a process death loses at
+     * most one segment — directional field proof, not billing.
+     */
+    private fun ledgerNote() {
+        runCatching {
+            val now = SystemClock.elapsedRealtime()
+            val cur = if (saverAsleep) "sleep" else if (movingProfile) "live" else "eco"
+            val p = getSharedPreferences(LEDGER_PREFS, Context.MODE_PRIVATE)
+            val day = System.currentTimeMillis() / 86_400_000L
+            if (p.getLong("day", -1L) != day) {
+                p.edit().clear().putLong("day", day).apply()
+            }
+            if (ledgerStamp != 0L) {
+                val dt = (now - ledgerStamp).coerceAtLeast(0L)
+                val key = ledgerState.ifEmpty { cur }
+                p.edit().putLong(key, p.getLong(key, 0L) + dt).apply()
+            }
+            ledgerState = cur
+            ledgerStamp = now
+        }
+    }
+
     override fun onDestroy() {
+        ledgerNote()
         scopeJob.cancel()
         TripEngine.onTripStarted = null
         // Saver dies with the service: cancel the wake trigger so a dead

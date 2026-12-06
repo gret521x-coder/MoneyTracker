@@ -76,6 +76,7 @@ import com.example.moneytracker.traffic.clearTomTomKey
 import com.example.moneytracker.traffic.getTomTomKey
 import com.example.moneytracker.tracking.AlarmPlayer
 import com.example.moneytracker.tracking.CrashGuard
+import com.example.moneytracker.tracking.LocationShareService
 import com.example.moneytracker.traffic.saveTomTomKey
 import com.example.moneytracker.ai.saveModel
 import com.example.moneytracker.CrashLog
@@ -413,6 +414,18 @@ fun AccountDialog(
                         }
                     )
                 }
+                Spacer(Modifier.height(12.dp))
+                // Tracker ledger (v2.95): field proof of the battery fix.
+                val ledger = remember { LocationShareService.readLedger(context) }
+                fun fmtLedger(ms: Long): String {
+                    val m = ms / 60_000L
+                    return if (m < 60) "${m}m" else "${m / 60}h${m % 60}m"
+                }
+                Text(
+                    "Tracker today · LIVE ${fmtLedger(ledger.first)} · ECO ${fmtLedger(ledger.second)} · SLEEP ${fmtLedger(ledger.third)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
