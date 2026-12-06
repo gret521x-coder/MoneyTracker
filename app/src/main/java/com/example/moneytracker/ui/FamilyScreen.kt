@@ -896,7 +896,8 @@ private fun MembersList(
                         // Cloud flag decides the direction; the service
                         // no-ops both ways through flag lag, so a wrong
                         // guess here is harmless.
-                        if (locations[myUid]?.saver == true) {
+                        val asleep = myUid?.let { locations[it]?.saver } == true
+                        if (asleep) {
                             LocationShareService.wakeNow(context)
                         } else {
                             LocationShareService.sleepNow(context)
