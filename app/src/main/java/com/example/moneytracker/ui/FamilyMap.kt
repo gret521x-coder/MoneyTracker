@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -766,10 +767,13 @@ fun FamilyMap(
     var memberRoute by remember { mutableStateOf<CommuteRoute?>(null) }
     var trafficName by remember { mutableStateOf("") }
     // Follow-trip (v2.89): live member → saved-place route, auto-refreshed.
-    var followUid by remember { mutableStateOf<String?>(null) }
-    var followDest by remember { mutableStateOf<Place?>(null) }
+    // M3 (v2.92): follow-trip survives rotation — uid + dest id + name are
+    // saveable; the Place re-resolves from the list, the route refetches.
+    var followUid by rememberSaveable { mutableStateOf<String?>(null) }
+    var followDestId by rememberSaveable { mutableStateOf<String?>(null) }
+    val followDest = places.find { it.id == followDestId }
     var followRoute by remember { mutableStateOf<CommuteRoute?>(null) }
-    var followName by remember { mutableStateOf("") }
+    var followName by rememberSaveable { mutableStateOf("") }
     var showFollowPicker by remember { mutableStateOf(false) }
     LaunchedEffect(trafficOn, focusSeq, places) {
         if (!trafficOn) {
@@ -821,7 +825,7 @@ fun FamilyMap(
                     Toast.makeText(context, "🧭 Follow stopped: no fresh location from $followName", Toast.LENGTH_LONG).show()
                     followRoute = null
                     followUid = null
-                    followDest = null
+                    followDestId = null
                 }
                 val toDest = GeoPoint(live.lat, live.lng)
                     .distanceToAsDouble(GeoPoint(dest.lat, dest.lng))
@@ -829,7 +833,7 @@ fun FamilyMap(
                     Toast.makeText(context, "🎉 $followName arrived at ${dest.name}", Toast.LENGTH_LONG).show()
                     followRoute = null
                     followUid = null
-                    followDest = null
+                    followDestId = null
                 } else {
                     val moved = if (lastLat.isNaN()) Double.MAX_VALUE
                     else GeoPoint(lastLat, lastLng).distanceToAsDouble(GeoPoint(live.lat, live.lng))
@@ -840,7 +844,7 @@ fun FamilyMap(
                             Toast.makeText(context, "🧭 Follow stopped: trip ran long — start it again if needed", Toast.LENGTH_LONG).show()
                             followRoute = null
                             followUid = null
-                            followDest = null
+                            followDestId = null
                         } else {
                             fetches++
                             fetchCommuteRoute(live.lat, live.lng, dest.lat, dest.lng, key, "→ ${dest.name}")?.let {
@@ -1367,7 +1371,7 @@ fun FamilyMap(
                         modifier = Modifier.clickable {
                             followRoute = null
                             followUid = null
-                            followDest = null
+                            followDestId = null
                         }
                     ) {
                         Text(
@@ -1408,7 +1412,7 @@ fun FamilyMap(
                                 if (fUid2 != null) {
                                     followUid = fUid2
                                     followRoute = null
-                                    followDest = place
+                                    followDestId = place.id
                                     followName = fName.split(" ").first().take(12)
                                 }
                                 showFollowPicker = false
