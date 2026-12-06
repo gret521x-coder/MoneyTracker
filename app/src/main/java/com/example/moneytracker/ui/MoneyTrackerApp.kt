@@ -2034,8 +2034,6 @@ private fun TransactionRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 /** M3 (v2.92): AI queue across rotation — entity as a Bundle-safe field list. */
 private val AiDraftSaver = Saver<MutableState<List<TransactionEntity>>, ArrayList<List<Any>>>(
     save = { state ->
@@ -2064,6 +2062,8 @@ private val AiDraftSaver = Saver<MutableState<List<TransactionEntity>>, ArrayLis
     }
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun TransactionDialog(
     existing: TransactionEntity?,
     onDismiss: () -> Unit,
