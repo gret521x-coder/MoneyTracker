@@ -309,17 +309,21 @@ suspend fun parseTransactions(
     if (key.isBlank()) return@withContext emptyList()
     val model = getModel(context)
     val catList = validCategories.joinToString(", ")
+    // v2.87: completeness-first — count-then-extract, unsure means Other
+    // (never skip), different date/amount is never a duplicate.
     val system = "You extract money transactions from the user's text and/or statement/receipt photo. " +
         "Reply with ONLY a JSON array (no fences, no commentary), one object per row, max 20: " +
         "[{\"type\":\"EXPENSE or INCOME\",\"amount\":123.45,\"category\":\"...\",\"note\":\"...\",\"daysAgo\":0}]. " +
-        "Rules: amount is pesos as a plain number (no commas, no peso sign); minus sign means EXPENSE, plus means INCOME. " +
-        "category MUST be exactly one of: $catList. " +
+        "Completeness first: silently count ALL transaction rows, then output EVERY one — never stop early, never summarize. " +
+        "Rules: amount is pesos as a POSITIVE plain number (no commas, no peso sign, no minus — 518 not -518); minus/- rows mean EXPENSE, plus/From: rows mean INCOME. " +
+        "category MUST be exactly one of: $catList. If unsure which fits, use Other — NEVER skip a row over category. " +
         "note is short: merchant + what (max 8 words), no emoji. " +
         "daysAgo 0 = today (${LocalDate.now()}), 1 = yesterday, etc — match each row's date header when shown. " +
-        "Skip balance/total rows and duplicates. If no clear transaction exists, reply exactly: NONE"
+        "Only skip balance/total rows and literally identical repeats — different date or amount is a REAL separate row. " +
+        "If no clear transaction exists, reply exactly: NONE"
     val candidates = listOf(model) + KNOWN_MODELS.map { it.first }.filter { it != model }
     for (m in candidates) {
-        val r = postQuestion(m, key, system, emptyList(), text ?: "Read every transaction row in this photo.", imageB64, maxTokens = 2000)
+        val r = postQuestion(m, key, system, emptyList(), text ?: "Read every transaction row in this photo.", imageB64, maxTokens = 4000)
         if (!r.ok) {
             if (!r.retryOtherModel) break
             continue
@@ -336,11 +340,13 @@ suspend fun parseTransactions(
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 val amount = o.optDouble("amount", Double.NaN)
-                if (amount.isNaN() || amount <= 0) return@mapNotNull null
+                // v2.87: statements show -518 — abs it, minus forces EXPENSE.
+                if (amount.isNaN() || amount == 0.0) return@mapNotNull null
+                val absAmount = abs(amount)
                 val cat = o.optString("category", "Other")
                 TxDraft(
-                    type = if (o.optString("type", "EXPENSE").equals("INCOME", true)) "INCOME" else "EXPENSE",
-                    amountCentavos = (amount * 100).toLong(),
+                    type = if (amount < 0) "EXPENSE" else if (o.optString("type", "EXPENSE").equals("INCOME", true)) "INCOME" else "EXPENSE",
+                    amountCentavos = (absAmount * 100).toLong(),
                     category = if (cat in validCategories) cat else "Other",
                     note = o.optString("note", "").take(80),
                     daysAgo = o.optInt("daysAgo", 0).coerceIn(0, 365)
