@@ -1697,7 +1697,7 @@ private fun CreditHeroCard(
                     )
                     TextButton(onClick = onEdit) {
                         Text("Edit", color = MaterialTheme.colorScheme.onPrimary)
-                    )
+                    }
                     TextButton(onClick = onRepay) {
                         Text("\uD83D\uDCB3 Repay \u2192", color = MaterialTheme.colorScheme.onPrimary)
                     }
