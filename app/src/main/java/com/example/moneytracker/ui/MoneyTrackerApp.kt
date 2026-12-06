@@ -120,6 +120,8 @@ import kotlinx.coroutines.tasks.await
 import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.CrashReporter
 import com.example.moneytracker.data.TransactionEntity
+import com.example.moneytracker.ai.isAutoSave
+import com.example.moneytracker.data.RecurringRule
 import com.example.moneytracker.money.PaydayStatus
 import com.example.moneytracker.money.clearPaySettings
 import com.example.moneytracker.money.currentPaydayStatus
@@ -214,6 +216,7 @@ fun MoneyTrackerApp(
     onThemeChange: (AppTheme) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
+    val rules by viewModel.rules.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
     var showTransactionDialog by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
@@ -572,7 +575,10 @@ fun MoneyTrackerApp(
                         },
                         onTopUpBill = { bill, load, fee ->
                             viewModel.topUpBill(bill.id, bill.name, load, fee)
-                        }
+                        },
+                        rules = rules,
+                        onSaveRule = { viewModel.saveRule(it) },
+                        onDeleteRule = { viewModel.deleteRule(it) }
                     )
                 } else {
                     AiScreen(state = state, onDraft = { list ->
@@ -586,8 +592,16 @@ fun MoneyTrackerApp(
                         if (skipped > 0) {
                             Toast.makeText(context, "Skipped $skipped already-saved row" + if (skipped == 1) "" else "s", Toast.LENGTH_SHORT).show()
                         }
-                        aiDrafts = fresh
-                        aiTotal = fresh.size
+                        if (isAutoSave(context) && fresh.isNotEmpty()) {
+                            // Auto-save (v2.94): straight to ledger, no forms.
+                            fresh.forEach { viewModel.saveWithPots(it, null) }
+                            Toast.makeText(context, "Auto-saved ${fresh.size} ✓", Toast.LENGTH_SHORT).show()
+                            aiDrafts = emptyList()
+                            aiTotal = 0
+                        } else {
+                            aiDrafts = fresh
+                            aiTotal = fresh.size
+                        }
                     })
                 }
             }
@@ -954,9 +968,12 @@ private fun MoneySection(
     onTransfer: (Int) -> Unit,
     loanable: Long,
     loaned: Long,
-    onEditLoanable: () -> Unit
+    onEditLoanable: () -> Unit,
+    rules: List<RecurringRule>,
+    onSaveRule: (RecurringRule) -> Unit,
+    onDeleteRule: (RecurringRule) -> Unit
 ) {
-    var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills
+    var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills, 3 Auto
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -976,6 +993,11 @@ private fun MoneySection(
                 selected = moneySubTab == 2,
                 onClick = { moneySubTab = 2 },
                 label = { Text("Bills") }
+            )
+            FilterChip(
+                selected = moneySubTab == 3,
+                onClick = { moneySubTab = 3 },
+                label = { Text("🔁 Auto") }
             )
         }
         Box(modifier = Modifier.weight(1f)) {
@@ -1002,8 +1024,10 @@ private fun MoneySection(
                     onDelete = onDelete,
                     onAdd = onAdd
                 )
-            } else {
+            } else if (moneySubTab == 2) {
                 BillsPanel(onPay = onPayBill, onTopUp = onTopUpBill)
+            } else {
+                RecurringPanel(rules = rules, onSaveRule = onSaveRule, onDeleteRule = onDeleteRule)
             }
         }
     }

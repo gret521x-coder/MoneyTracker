@@ -7,17 +7,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * System share-sheet inbox (v2.84): MainActivity stashes ACTION_SEND text /
- * image URIs here; MoneyTrackerApp flips to the AI tab and AiScreen consumes.
+ * System share-sheet inbox (v2.84, multi-photo v2.94): MainActivity stashes
+ * ACTION_SEND text / image URIs here; MoneyTrackerApp flips to the AI tab
+ * and AiScreen consumes. Holds up to 5 images per share.
  */
 object SharedInbox {
-    data class Share(val text: String?, val imageUri: String?)
+    data class Share(val text: String?, val imageUris: List<String> = emptyList())
 
     private val _pending = MutableStateFlow<Share?>(null)
     val pending: StateFlow<Share?> = _pending.asStateFlow()
 
     fun offer(text: String?, imageUri: String?) {
-        _pending.value = Share(text, imageUri)
+        _pending.value = Share(text, if (imageUri == null) emptyList() else listOf(imageUri))
+    }
+
+    fun offerMultiple(text: String?, imageUris: List<String>) {
+        _pending.value = Share(text, imageUris.take(5))
     }
 
     fun consume(): Share? {

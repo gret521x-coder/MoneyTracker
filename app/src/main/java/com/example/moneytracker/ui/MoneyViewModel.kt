@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.moneytracker.data.FamilyRepository
 import com.example.moneytracker.data.TransactionEntity
+import com.example.moneytracker.data.RecurringRule
 import com.example.moneytracker.money.postDueRecurring
 import com.example.moneytracker.sync.FamilySync
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +58,48 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChanged()
                 .collect { runCatching { postDueRecurring(getApplication(), repository) } }
         }
+        // Personal monthly rules (v2.94): post on every app open (catch-up
+        // included — a rule due on the 5th posts when opened on the 20th).
+        viewModelScope.launch { runCatching { postDueRules() } }
+    }
+
+    private val _rules = MutableStateFlow<List<RecurringRule>>(emptyList())
+    val rules: StateFlow<List<RecurringRule>> = _rules.asStateFlow()
+
+    fun saveRule(rule: RecurringRule) {
+        viewModelScope.launch {
+            repository.saveRule(rule)
+            _rules.value = repository.listRules()
+        }
+    }
+
+    fun deleteRule(rule: RecurringRule) {
+        viewModelScope.launch {
+            repository.deleteRule(rule)
+            _rules.value = repository.listRules()
+        }
+    }
+
+    private suspend fun postDueRules() {
+        val today = LocalDate.now()
+        val ym = YearMonth.now()
+        val yyyymm = ym.year * 100 + ym.monthValue
+        for (r in repository.listRules()) {
+            if (!r.enabled || r.lastPostedMonth >= yyyymm) continue
+            // Clamp: a 31st rule posts on Feb 28th, never skipped, never crashed.
+            if (today.dayOfMonth < minOf(r.dayOfMonth, ym.lengthOfMonth())) continue
+            repository.save(
+                TransactionEntity(
+                    amountCentavos = r.amountCentavos,
+                    type = r.type,
+                    category = r.category,
+                    epochDay = today.toEpochDay(),
+                    note = ((if (r.note.isNotBlank()) r.note else r.name) + " 🔁").take(80)
+                )
+            )
+            repository.saveRule(r.copy(lastPostedMonth = yyyymm))
+        }
+        _rules.value = repository.listRules()
     }
 
     val state: StateFlow<MoneyUiState> = combine(
