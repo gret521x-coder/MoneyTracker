@@ -46,9 +46,16 @@ val MIGRATION_3_4: Migration = object : Migration(3, 4) {
     }
 }
 
+val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Personal rules removed (v2.95): Bills Auto is the one way.
+        db.execSQL("DROP TABLE IF EXISTS recurring_rules")
+    }
+}
+
 @Database(
-    entities = [TransactionEntity::class, BudgetEntity::class, CategoryBudgetEntity::class, RecurringRule::class],
-    version = 4,
+    entities = [TransactionEntity::class, BudgetEntity::class, CategoryBudgetEntity::class],
+    version = 5,
     exportSchema = false
 )
 abstract class MoneyDatabase : RoomDatabase() {
@@ -64,7 +71,7 @@ abstract class MoneyDatabase : RoomDatabase() {
                     context.applicationContext,
                     MoneyDatabase::class.java,
                     "money_tracker.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
             }
         }
     }

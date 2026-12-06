@@ -57,16 +57,6 @@ interface MoneyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveCatBudget(budget: CategoryBudgetEntity)
 
-    // ---- Personal recurring rules (DB v4, local only) ----
-    @Query("SELECT * FROM recurring_rules ORDER BY dayOfMonth, name")
-    suspend fun listRules(): List<RecurringRule>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun saveRule(rule: RecurringRule): Long
-
-    @Query("DELETE FROM recurring_rules WHERE id = :id")
-    suspend fun deleteRule(id: Long)
-
     @Query("DELETE FROM category_budgets WHERE month = :month AND category = :category")
     suspend fun deleteCatBudget(month: String, category: String)
 
