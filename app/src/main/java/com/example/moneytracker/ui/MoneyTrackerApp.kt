@@ -247,7 +247,7 @@ fun MoneyTrackerApp(
     var updateError by remember { mutableStateOf<String?>(null) }
     // AI Buddy draft queue (v2.84 single, v2.86 batch): pre-filled entities,
     // one form at a time, each awaiting one-tap Save. Survives rotation (M3).
-    var aiDrafts by rememberSaveable(stateSaver = AiDraftSaver) { mutableStateOf(emptyList()) }
+    var aiDrafts by rememberSaveable(saver = AiDraftSaver) { mutableStateOf(emptyList()) }
     var aiTotal by rememberSaveable { mutableStateOf(0) }
     var showNotif by remember { mutableStateOf(false) }
     var notifTick by remember { mutableIntStateOf(0) }
