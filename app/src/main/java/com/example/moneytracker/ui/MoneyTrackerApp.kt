@@ -121,7 +121,6 @@ import com.example.moneytracker.BuildConfig
 import com.example.moneytracker.CrashReporter
 import com.example.moneytracker.data.TransactionEntity
 import com.example.moneytracker.ai.isAutoSave
-import com.example.moneytracker.data.RecurringRule
 import com.example.moneytracker.money.PaydayStatus
 import com.example.moneytracker.money.clearPaySettings
 import com.example.moneytracker.money.currentPaydayStatus
@@ -216,7 +215,6 @@ fun MoneyTrackerApp(
     onThemeChange: (AppTheme) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
-    val rules by viewModel.rules.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
     var showTransactionDialog by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
@@ -575,10 +573,7 @@ fun MoneyTrackerApp(
                         },
                         onTopUpBill = { bill, load, fee ->
                             viewModel.topUpBill(bill.id, bill.name, load, fee)
-                        },
-                        rules = rules,
-                        onSaveRule = { viewModel.saveRule(it) },
-                        onDeleteRule = { viewModel.deleteRule(it) }
+                        }
                     )
                 } else {
                     AiScreen(state = state, onDraft = { list ->
@@ -968,10 +963,7 @@ private fun MoneySection(
     onTransfer: (Int) -> Unit,
     loanable: Long,
     loaned: Long,
-    onEditLoanable: () -> Unit,
-    rules: List<RecurringRule>,
-    onSaveRule: (RecurringRule) -> Unit,
-    onDeleteRule: (RecurringRule) -> Unit
+    onEditLoanable: () -> Unit
 ) {
     var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills, 3 Auto
     Column(modifier = Modifier.fillMaxSize()) {
@@ -993,11 +985,6 @@ private fun MoneySection(
                 selected = moneySubTab == 2,
                 onClick = { moneySubTab = 2 },
                 label = { Text("Bills") }
-            )
-            FilterChip(
-                selected = moneySubTab == 3,
-                onClick = { moneySubTab = 3 },
-                label = { Text("🔁 Auto") }
             )
         }
         Box(modifier = Modifier.weight(1f)) {
@@ -1024,10 +1011,8 @@ private fun MoneySection(
                     onDelete = onDelete,
                     onAdd = onAdd
                 )
-            } else if (moneySubTab == 2) {
-                BillsPanel(onPay = onPayBill, onTopUp = onTopUpBill)
             } else {
-                RecurringPanel(rules = rules, onSaveRule = onSaveRule, onDeleteRule = onDeleteRule)
+                BillsPanel(onPay = onPayBill, onTopUp = onTopUpBill)
             }
         }
     }
