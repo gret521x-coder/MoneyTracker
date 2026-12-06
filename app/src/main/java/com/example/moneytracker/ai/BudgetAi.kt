@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kevin D.L. All rights reserved.
 // Proprietary — see LICENSE at the repository root.
 package com.example.moneytracker.ai
+import com.example.moneytracker.SecurePrefs
 
 import android.content.Context
 import com.example.moneytracker.sync.Bill
@@ -29,6 +30,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 private const val AI_PREFS = "ai_buddy"
+private const val AI_PREFS_ENC = "ai_buddy_enc"
 private const val KEY_API = "gemini_api_key"
 private const val KEY_MODEL = "gemini_model"
 
@@ -46,17 +48,14 @@ fun modelLabel(id: String): String =
 // ---------- local key storage (this phone only, never synced) ----------
 
 fun getApiKey(context: Context): String =
-    context.getSharedPreferences(AI_PREFS, Context.MODE_PRIVATE)
-        .getString(KEY_API, "")?.trim() ?: ""
+    SecurePrefs.getMigrated(context, AI_PREFS_ENC, AI_PREFS, KEY_API)
 
 fun saveApiKey(context: Context, key: String) {
-    context.getSharedPreferences(AI_PREFS, Context.MODE_PRIVATE)
-        .edit().putString(KEY_API, key.trim()).apply()
+    SecurePrefs.putMigrated(context, AI_PREFS_ENC, AI_PREFS, KEY_API, key)
 }
 
 fun clearApiKey(context: Context) {
-    context.getSharedPreferences(AI_PREFS, Context.MODE_PRIVATE)
-        .edit().remove(KEY_API).apply()
+    SecurePrefs.removeMigrated(context, AI_PREFS_ENC, AI_PREFS, KEY_API)
 }
 
 fun getModel(context: Context): String {

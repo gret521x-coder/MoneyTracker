@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -173,7 +174,16 @@ private fun categoryEmoji(category: String): String = when (category) {
     else -> "📦"
 }
 
-private fun categoryTint(category: String): Color = when (category) {
+/** Dark-mode lift (v2.93): muddy tints get mixed toward white on dark backgrounds. */
+private fun Color.brightenForDark(): Color {
+    val lum = 0.2126f * red + 0.7152f * green + 0.0722f * blue
+    if (lum >= 0.38f) return this
+    val f = (0.38f - lum + 0.22f).coerceIn(0f, 0.55f)
+    return Color(red + (1f - red) * f, green + (1f - green) * f, blue + (1f - blue) * f)
+}
+
+private fun categoryTint(category: String, dark: Boolean = false): Color {
+    val base = when (category) {
     "Food" -> Color(0xFFE8590C)
     "Baon" -> Color(0xFF9C6B30)
     "Transport" -> Color(0xFF0CA678)
@@ -189,6 +199,8 @@ private fun categoryTint(category: String): Color = when (category) {
     "Savings" -> Color(0xFF00838F)
     "Loan" -> Color(0xFF1971C2)
     else -> Color(0xFF3B82F6)
+    }
+    return if (dark) base.brightenForDark() else base
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1431,7 +1443,7 @@ private fun Dashboard(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .background(
-                                            categoryTint(t.category).copy(alpha = 0.15f),
+                                            categoryTint(t.category, isSystemInDarkTheme()).copy(alpha = 0.15f),
                                             RoundedCornerShape(12.dp)
                                         )
                                 ) {
@@ -1555,7 +1567,7 @@ private fun CategoryDonut(
     // Slice colors = category identity (same tints as the transaction
     // chips) so Food is orange everywhere — not rank-purple in the donut.
     val slices = sorted.take(5).map { e ->
-        Triple(e.key, e.value, categoryTint(e.key))
+        Triple(e.key, e.value, categoryTint(e.key, isSystemInDarkTheme()))
     } + (sorted.drop(5).sumOf { it.value }.takeIf { it > 0 }?.let {
         listOf(Triple("Rest", it, Color(0xFF9E9E9E)))
     } ?: emptyList())
@@ -1985,7 +1997,7 @@ private fun TransactionRow(
                 modifier = Modifier
                     .size(44.dp)
                     .background(
-                        categoryTint(transaction.category).copy(alpha = 0.15f),
+                        categoryTint(transaction.category, isSystemInDarkTheme()).copy(alpha = 0.15f),
                         RoundedCornerShape(14.dp)
                     )
             ) {

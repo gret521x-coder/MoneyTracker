@@ -2273,11 +2273,29 @@ object FamilySync {
                 freshPolls.take(2).forEach { (by, q) -> showPollNotification(by, q) }
             }
         val meUid = currentUid()
-        alarmsListener = alarmsCol().whereEqualTo("toUid", meUid).limit(10)
+        alarmsListener = alarmsCol().whereEqualTo("toUid", meUid).limit(50)
             .addSnapshotListener { snap, _ ->
                 if (snap == null) return@addSnapshotListener
-                pruneOldDocs(snap.documents, 1)
                 val now = System.currentTimeMillis()
+                // U-H1 (v2.93): the window is unordered, so evict stale docs —
+                // alarms >10 min, buzzes >2 min — or dead docs could crowd out
+                // a fresh siren. All docs here are to-me; safe to delete.
+                // (No orderBy on purpose: it needs a console composite index,
+                // and a missing index would silently kill the whole listener.)
+                val evict = snap.documents.filter { d ->
+                    val at = (d.data?.get("at") as? Number)?.toLong() ?: 0L
+                    val age = now - at
+                    if ((d.data?.get("sound") as? String) == "buzz") age > 2 * 60_000L
+                    else age > 10 * 60_000L
+                }
+                if (evict.isNotEmpty()) {
+                    runCatching {
+                        val batch = Firebase.firestore.batch()
+                        evict.take(50).forEach { batch.delete(it.reference) }
+                        batch.commit()
+                    }
+                }
+                pruneOldDocs(snap.documents, 1)
                 // Buzz docs ride the alarms pipe (v2.90) but never blast.
                 val buzzDocs = snap.documents.filter { (it.data?.get("sound") as? String) == "buzz" }
                 val alarmDocs = snap.documents.filter { (it.data?.get("sound") as? String) != "buzz" }

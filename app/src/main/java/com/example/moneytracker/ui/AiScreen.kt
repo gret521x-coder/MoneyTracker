@@ -282,7 +282,9 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
             // Parse-first when there's a photo or money-ish text (v2.84);
             // anything unclear falls through to normal coach chat.
             if (img != null || MONEY_HINT.containsMatchIn(q)) {
-                val drafts = parseTransactions(context, q.ifBlank { null }, img?.let { uriToReceiptB64(context, it) }, categories)
+                val drafts = runCatching {
+                    parseTransactions(context, q.ifBlank { null }, img?.let { uriToReceiptB64(context, it) }, categories)
+                }.getOrElse { emptyList() }
                 if (drafts.isNotEmpty()) {
                     val fresh = toFresh(drafts)
                     onDraft(fresh)
@@ -292,7 +294,11 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
                 }
             }
             val history = messages.dropLast(1).toList()
-            when (val ans = askGemini(context, buildDigest(state, payday, savings, loanable, loaned, bills), history, q.ifBlank { "What do you see in this receipt?" })) {
+            // U-M2 (v2.93): a dead model/network must never kill the app.
+            val ans = runCatching {
+                askGemini(context, buildDigest(state, payday, savings, loanable, loaned, bills), history, q.ifBlank { "What do you see in this receipt?" })
+            }.getOrElse { AiAnswer.Err("Brain hiccup — try again 🔄") }
+            when (ans) {
                 is AiAnswer.Ok -> messages += ChatMessage(false, ans.text)
                 is AiAnswer.Err -> messages += ChatMessage(false, "⚠️ " + ans.text)
             }
@@ -309,14 +315,19 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
         val uri = sh.imageUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
         messages += ChatMessage(true, "📤 Shared: " + (sh.text?.take(120) ?: "receipt photo"))
         thinking = true
-        val drafts = parseTransactions(context, sh.text, uri?.let { uriToReceiptB64(context, it) }, categories)
+        val drafts = runCatching {
+            parseTransactions(context, sh.text, uri?.let { uriToReceiptB64(context, it) }, categories)
+        }.getOrElse { emptyList() }
         if (drafts.isNotEmpty()) {
             val fresh = toFresh(drafts)
             onDraft(fresh)
             messages += ChatMessage(false, queueMsg(fresh.size, drafts.size - fresh.size, true))
         } else {
             val history = messages.dropLast(1).toList()
-            when (val ans = askGemini(context, buildDigest(state, payday, savings, loanable, loaned, bills), history, sh.text ?: "What do you see in this receipt?")) {
+            val ans = runCatching {
+                askGemini(context, buildDigest(state, payday, savings, loanable, loaned, bills), history, sh.text ?: "What do you see in this receipt?")
+            }.getOrElse { AiAnswer.Err("Brain hiccup — try again 🔄") }
+            when (ans) {
                 is AiAnswer.Ok -> messages += ChatMessage(false, ans.text)
                 is AiAnswer.Err -> messages += ChatMessage(false, "⚠️ " + ans.text)
             }

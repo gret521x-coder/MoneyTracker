@@ -5,4 +5,6 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="ai_buddy.xml" />
     <exclude domain="sharedpref" path="commute_traffic.xml" />
+    <exclude domain="sharedpref" path="ai_buddy_enc.xml" />
+    <exclude domain="sharedpref" path="commute_traffic_enc.xml" />
 </full-backup-content>
