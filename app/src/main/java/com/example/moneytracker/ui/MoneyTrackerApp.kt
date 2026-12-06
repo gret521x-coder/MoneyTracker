@@ -533,8 +533,13 @@ fun MoneyTrackerApp(
                         payday = payday,
                         onSetPayday = { showPaydayDialog = true },
                         onAdd = {
-                            editingTransaction = null
-                            showTransactionDialog = true
+                            // H3 (v2.91): never stack the blank form over AI drafts.
+                            if (aiDrafts.isNotEmpty()) {
+                                Toast.makeText(context, "Finish the AI drafts first ✏️", Toast.LENGTH_SHORT).show()
+                            } else {
+                                editingTransaction = null
+                                showTransactionDialog = true
+                            }
                         },
                         savings = savings,
                         onEditSavings = { showMoneyEdit = true },

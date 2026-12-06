@@ -354,6 +354,8 @@ suspend fun parseTransactions(
                 val amount = o.optDouble("amount", Double.NaN)
                 // v2.87: statements show -518 — abs it, minus forces EXPENSE.
                 if (amount.isNaN() || amount == 0.0) return@mapNotNull null
+                // H2 upper bound (v2.91): model hallucinations never become ₱999B drafts.
+                if (abs(amount) > 100_000_000.0) return@mapNotNull null
                 val absAmount = abs(amount)
                 val cat = o.optString("category", "Other")
                 TxDraft(
