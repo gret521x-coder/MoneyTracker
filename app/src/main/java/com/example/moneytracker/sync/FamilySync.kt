@@ -55,7 +55,9 @@ data class MemberLocation(
     val updatedAt: Long = 0L,
     val activity: String = "",
     val battery: Int = -1,
-    val speedMps: Float = -1f
+    val speedMps: Float = -1f,
+    // Saver mode (v2.95): phone asleep after 7 min still; pin shows 🌱.
+    val saver: Boolean = false
 )
 
 data class Place(
@@ -564,6 +566,8 @@ object FamilySync {
             ensureActivityUpdates(appContext)
         } else {
             LocationShareService.stop(appContext)
+            // Saver off with sharing: no stale 🌱 on a dark pin.
+            scope.launch { publishSaver(false) }
             runCatching {
                 ActivityRecognition.getClient(appContext)
                     .removeActivityUpdates(activityPendingIntent(appContext))
@@ -814,6 +818,37 @@ object FamilySync {
                 ),
                 SetOptions.merge()
             ).await()
+        }
+    }
+
+    /** Saver flag (v2.95): asleep phone tags its pin 🌱; wake clears it. */
+    suspend fun publishSaver(saver: Boolean) {
+        if (!ready()) return
+        val uid = currentUid() ?: return
+        runCatching {
+            locationsCol().document(uid).set(
+                mapOf(
+                    "saver" to saver,
+                    "saverAt" to System.currentTimeMillis()
+                ),
+                SetOptions.merge()
+            ).await()
+        }
+    }
+
+    /**
+     * Saver sleep (v2.95): stop activity sensing; the significant-motion
+     * trigger owns the wake-up. Wake path re-arms via ensureActivityUpdates.
+     */
+    fun pauseActivityUpdates(context: Context) {
+        val appContext = context.applicationContext
+        runCatching {
+            ActivityRecognition.getClient(appContext)
+                .removeActivityUpdates(activityPendingIntent(appContext))
+        }
+        runCatching {
+            ActivityRecognition.getClient(appContext)
+                .removeActivityTransitionUpdates(transitionPendingIntent(appContext))
         }
     }
 
@@ -2008,7 +2043,8 @@ object FamilySync {
                     updatedAt = (data["updatedAt"] as? Number)?.toLong() ?: 0L,
                     activity = data["activity"] as? String ?: "",
                     battery = (data["battery"] as? Number)?.toInt() ?: -1,
-                    speedMps = (data["speed"] as? Number)?.toFloat() ?: -1f
+                    speedMps = (data["speed"] as? Number)?.toFloat() ?: -1f,
+                    saver = data["saver"] as? Boolean ?: false
                 )
             }
         }

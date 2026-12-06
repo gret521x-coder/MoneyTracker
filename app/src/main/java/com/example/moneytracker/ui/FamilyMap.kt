@@ -347,7 +347,9 @@ private fun circlePinBitmap(context: Context, bmp: Bitmap): Bitmap {
 }
 
 /** Pill text for the pin badge: activity emoji + km/h, speed-inferred when unknown. */
-private fun badgeLabel(activity: String, kmh: Int, fresh: Boolean): String {
+private fun badgeLabel(activity: String, kmh: Int, fresh: Boolean, saver: Boolean = false): String {
+    // Saver (v2.95): the pill says so — a sleeping pin never fakes Still/Live.
+    if (saver) return "🌱 saver"
     val speed = if (kmh >= 0) " $kmh km/h" else ""
     return when (activity) {
         // PH traffic: driving under 8 km/h is a turtle crawl, not a cruise.
@@ -424,11 +426,12 @@ private fun activityBadgeDrawable(
     activity: String,
     kmh: Int,
     fresh: Boolean,
-    ringColor: Int
+    ringColor: Int,
+    saver: Boolean = false
 ): Drawable {
     val density = context.resources.displayMetrics.density
     val pinSize = (56 * density).toInt().coerceAtLeast(1)
-    val label = badgeLabel(activity, kmh, fresh)
+    val label = badgeLabel(activity, kmh, fresh, saver)
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 13 * density
         color = android.graphics.Color.BLACK
@@ -536,11 +539,11 @@ fun FamilyMap(
         val kmh = if (loc.speedMps >= 0) (loc.speedMps * 3.6f).roundToInt() else -1
         val act = effectiveActivity(loc.activity, loc.speedMps)
         val fresh = System.currentTimeMillis() - loc.updatedAt < 60_000L
-        val key = act + "|" + kmh + "|" + fresh + "|" + (bmp?.let { System.identityHashCode(it) } ?: 0)
+        val key = act + "|" + kmh + "|" + fresh + "|" + loc.saver + "|" + (bmp?.let { System.identityHashCode(it) } ?: 0)
         val cached = pinDrawables[uid]
         if (cached != null && cached.first == key) return cached.second
         return runCatching {
-            activityBadgeDrawable(context, bmp, act, kmh, fresh, memberColorFor(uid))
+            activityBadgeDrawable(context, bmp, act, kmh, fresh, memberColorFor(uid), loc.saver)
                 .also { pinDrawables[uid] = key to it }
         }.getOrNull()
     }
@@ -594,7 +597,8 @@ fun FamilyMap(
                 val winSpeed = if (loc.speedMps >= 0 && act != "still") {
                     " ${(loc.speedMps * 3.6f).roundToInt()} km/h"
                 } else ""
-                snippet = "${activityEmoji(act)}${activityLabel(act)}$winSpeed · ${timeAgo(loc.updatedAt)}$battery"
+                val saverBit = if (loc.saver) " · 🌱 saver" else ""
+                snippet = "${activityEmoji(act)}${activityLabel(act)}$winSpeed · ${timeAgo(loc.updatedAt)}$battery$saverBit"
                 if (badge != null) {
                     icon = badge
                 }

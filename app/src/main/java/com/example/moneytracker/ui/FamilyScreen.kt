@@ -977,10 +977,12 @@ private fun MemberRow(
                     val speedBit = if (speedKmh >= 0 && (live || act != "still")) {
                         " · $speedKmh km/h"
                     } else ""
-                    val statusLine = if (live) {
+                    // Saver (v2.95): asleep phone shows the tag, never fake-Live.
+                    val saverBit = if (location.saver) "🌱 Saver on · " else ""
+                    val statusLine = if (live && !location.saver) {
                         "🟢 Live · ${activityEmoji(act)}${activityLabel(act)}$speedBit"
                     } else {
-                        "${activityEmoji(act)}${activityLabel(act)}$speedBit · ${timeAgo(location.updatedAt)}"
+                        "$saverBit${activityEmoji(act)}${activityLabel(act)}$speedBit · ${timeAgo(location.updatedAt)}"
                     }
                     Text(
                         statusLine,
