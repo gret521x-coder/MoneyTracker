@@ -89,6 +89,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import com.example.moneytracker.sync.Checkin
 import com.example.moneytracker.sync.FamilySync
+import com.example.moneytracker.tracking.LocationShareService
 import com.example.moneytracker.traffic.getHomePlaceId
 import com.example.moneytracker.traffic.getWorkPlaceId
 import com.example.moneytracker.traffic.saveHomePlaceId
@@ -889,7 +890,18 @@ private fun MembersList(
                     onBuzz = { onBuzz(uid, displayName) },
                     onFocus = { onFocus(uid) },
                     canRename = uid == myUid,
-                    onRename = { onRename(displayName) }
+                    onRename = { onRename(displayName) },
+                    showSaver = uid == myUid && sharing,
+                    onSaver = {
+                        // Cloud flag decides the direction; the service
+                        // no-ops both ways through flag lag, so a wrong
+                        // guess here is harmless.
+                        if (locations[myUid]?.saver == true) {
+                            LocationShareService.wakeNow(context)
+                        } else {
+                            LocationShareService.sleepNow(context)
+                        }
+                    }
                 )
             }
         }
@@ -910,7 +922,9 @@ private fun MemberRow(
     onBuzz: () -> Unit,
     onFocus: () -> Unit,
     canRename: Boolean,
-    onRename: () -> Unit
+    onRename: () -> Unit,
+    showSaver: Boolean,
+    onSaver: () -> Unit
 ) {
     val context = LocalContext.current
     Card(
@@ -1018,6 +1032,12 @@ private fun MemberRow(
                 }
             }
             if (location != null) {
+                // Saver toggle (v2.95): my card only — sleep now / wake now.
+                if (showSaver) {
+                    TextButton(onClick = onSaver) {
+                        Text("🌱")
+                    }
+                }
                 TextButton(
                     onClick = {
                         val uri = Uri.parse(

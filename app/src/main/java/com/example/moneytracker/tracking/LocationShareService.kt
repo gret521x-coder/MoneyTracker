@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.moneytracker.sync.FamilySync
@@ -52,6 +53,8 @@ class LocationShareService : Service() {
         private const val CHANNEL_ID = "location_sharing"
         private const val NOTIF_ID = 1001
         private const val ACTION_PROFILE = "com.example.moneytracker.action.PROFILE"
+        private const val ACTION_SLEEP = "com.example.moneytracker.action.SLEEP_NOW"
+        private const val ACTION_WAKE = "com.example.moneytracker.action.WAKE_NOW"
         private const val EXTRA_MOVING = "moving"
         // Saver mode (v2.95): stillness budget + GPS standstill bar.
         private const val SAVER_STILL_MS = 7 * 60 * 1000L
@@ -73,6 +76,20 @@ class LocationShareService : Service() {
             val intent = Intent(context, LocationShareService::class.java)
                 .setAction(ACTION_PROFILE)
                 .putExtra(EXTRA_MOVING, moving)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** Manual saver button: sleep now (guards may refuse with a toast). */
+        fun sleepNow(context: Context) {
+            val intent = Intent(context, LocationShareService::class.java)
+                .setAction(ACTION_SLEEP)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** Manual saver button: wake now (silent no-op when already awake). */
+        fun wakeNow(context: Context) {
+            val intent = Intent(context, LocationShareService::class.java)
+                .setAction(ACTION_WAKE)
             ContextCompat.startForegroundService(context, intent)
         }
     }
@@ -350,6 +367,16 @@ class LocationShareService : Service() {
         if (intent?.action == ACTION_PROFILE) {
             movingProfile = intent.getBooleanExtra(EXTRA_MOVING, false)
         }
+        // Manual saver button (v2.95): explicit sleep/wake from my member
+        // card. Sleep guards refuse mid-trip / mid-countdown / mid-LIVE.
+        if (intent?.action == ACTION_SLEEP) {
+            handleSleepNow()
+        } else if (intent?.action == ACTION_WAKE) {
+            if (saverAsleep) {
+                wakeIntoLive()
+                toast("Waking up — LIVE")
+            }
+        }
         // Saver wake (v2.95): a LIVE profile while asleep (motion trigger
         // → setMoving → applyProfile) wakes; a stale asleep flag with no
         // live trigger (process death, first start) wakes too. An ECO
@@ -471,24 +498,24 @@ class LocationShareService : Service() {
     }
 
     /** Everything stops: GPS off, activity sensing off, motion trigger on. */
-    private fun enterSaver() {
-        if (saverAsleep) return
+    private fun enterSaver(): Boolean {
+        if (saverAsleep) return false
         val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val motion = sm?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
         // No wake-up path on this device → stay on ECO, never sleep blind.
         if (sm == null || motion == null) {
             stillSinceElapsed = SystemClock.elapsedRealtime()
-            return
+            return false
         }
         val listener = object : TriggerEventListener() {
             override fun onTrigger(event: TriggerEvent?) {
                 // Binder thread: hop to the service scope for the wake.
-                scope.launch { onMotionTrigger() }
+                scope.launch { wakeIntoLive() }
             }
         }
         if (!sm.requestTriggerSensor(listener, motion)) {
             stillSinceElapsed = SystemClock.elapsedRealtime()
-            return
+            return false
         }
         saverTrigger = listener
         saverSensor = motion
@@ -503,10 +530,31 @@ class LocationShareService : Service() {
         CrashGuard.setArmed(this, false)
         refreshNotif()
         scope.launch { FamilySync.publishSaver(true) }
+        return true
     }
 
-    /** Significant motion fired: everything back on, straight into LIVE. */
-    private fun onMotionTrigger() {
+    /** Manual sleep button: sleep now unless a guard refuses (with a toast). */
+    private fun handleSleepNow() {
+        // Already asleep: silent no-op (double-taps through cloud lag).
+        if (saverAsleep) return
+        val countdownLive = CrashGuard.countdownUntil.value > System.currentTimeMillis()
+        when {
+            TripEngine.isActive() -> toast("Can't sleep mid-trip")
+            countdownLive -> toast("Can't sleep during crash countdown")
+            movingProfile -> toast("Can't sleep while moving — stop first")
+            else -> if (enterSaver()) toast("Saver on") else toast("No motion sensor — can't sleep")
+        }
+    }
+
+    private fun toast(msg: String) {
+        runCatching { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+    }
+
+    /**
+     * Wake path: motion trigger or manual button — everything back on,
+     * straight into LIVE. Silent (callers own any toast).
+     */
+    private fun wakeIntoLive() {
         if (!saverAsleep) return
         movingProfile = true
         wakeSaver()
@@ -520,7 +568,7 @@ class LocationShareService : Service() {
 
     /**
      * Clears the sleep state (trigger, flags, cloud tag). The caller owns
-     * restarting GPS/AR — onStartCommand's normal flow or onMotionTrigger.
+     * restarting GPS/AR — onStartCommand's normal flow or wakeIntoLive.
      */
     private fun wakeSaver() {
         val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
