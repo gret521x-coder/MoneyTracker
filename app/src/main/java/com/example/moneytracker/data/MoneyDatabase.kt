@@ -32,9 +32,23 @@ val MIGRATION_2_3: Migration = object : Migration(2, 3) {
     }
 }
 
+val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS recurring_rules (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "name TEXT NOT NULL, amountCentavos INTEGER NOT NULL, " +
+                "type TEXT NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL, " +
+                "dayOfMonth INTEGER NOT NULL, " +
+                "lastPostedMonth INTEGER NOT NULL DEFAULT 0, " +
+                "enabled INTEGER NOT NULL DEFAULT 1)"
+        )
+    }
+}
+
 @Database(
-    entities = [TransactionEntity::class, BudgetEntity::class, CategoryBudgetEntity::class],
-    version = 3,
+    entities = [TransactionEntity::class, BudgetEntity::class, CategoryBudgetEntity::class, RecurringRule::class],
+    version = 4,
     exportSchema = false
 )
 abstract class MoneyDatabase : RoomDatabase() {
@@ -50,7 +64,7 @@ abstract class MoneyDatabase : RoomDatabase() {
                     context.applicationContext,
                     MoneyDatabase::class.java,
                     "money_tracker.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
         }
     }

@@ -9,6 +9,8 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.moneytracker.ai.parseTransactions
+import com.example.moneytracker.ai.isAutoSave
+import com.example.moneytracker.ai.setAutoSave
 import com.example.moneytracker.ai.TxDraft
 import com.example.moneytracker.data.TransactionEntity
 import java.io.ByteArrayOutputStream
@@ -47,6 +49,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -227,6 +230,7 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
     val listState = rememberLazyListState()
 
     var pendingImage by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var autoSave by remember { mutableStateOf(isAutoSave(context)) }
     val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pendingImage = uri
     }
@@ -255,6 +259,10 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
 
     /** M2 (v2.92): honest queue report — never promise forms that won't come. */
     fun queueMsg(fresh: Int, skipped: Int, shared: Boolean): String {
+        // Auto-save wording (v2.94): no forms coming — straight to ledger.
+        if (autoSave && fresh > 0) {
+            return "Auto-saved $fresh ✓" + if (skipped > 0) " ($skipped already-saved skipped)" else ""
+        }
         val v = if (shared) "Shared receipt drafted" else "Drafted"
         return when {
             fresh == 0 -> "All $skipped already saved — nothing new. ✅"
@@ -312,11 +320,25 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
         val sh = sharedInbox ?: return@LaunchedEffect
         SharedInbox.consume()
         if (!ensureKey()) return@LaunchedEffect
-        val uri = sh.imageUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        messages += ChatMessage(true, "📤 Shared: " + (sh.text?.take(120) ?: "receipt photo"))
+        val uris = sh.imageUris.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }.take(5)
+        val photoLabel = if (uris.size > 1) "${uris.size} receipt photos" else "receipt photo"
+        messages += ChatMessage(true, "📤 Shared: " + (sh.text?.take(120) ?: photoLabel))
         thinking = true
+        // Multi-photo batch (v2.94): each photo parses (text rides the first),
+        // combined queue capped at 20.
         val drafts = runCatching {
-            parseTransactions(context, sh.text, uri?.let { uriToReceiptB64(context, it) }, categories)
+            if (uris.isEmpty()) {
+                parseTransactions(context, sh.text, null, categories)
+            } else {
+                uris.flatMapIndexed { i, u ->
+                    parseTransactions(
+                        context,
+                        if (i == 0) sh.text else null,
+                        uriToReceiptB64(context, u),
+                        categories
+                    )
+                }.take(20)
+            }
         }.getOrElse { emptyList() }
         if (drafts.isNotEmpty()) {
             val fresh = toFresh(drafts)
@@ -388,6 +410,24 @@ fun AiScreen(state: MoneyUiState, onDraft: (List<TransactionEntity>) -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Auto-save drafts ⚡",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Switch(
+                            checked = autoSave,
+                            onCheckedChange = {
+                                autoSave = it
+                                setAutoSave(context, it)
+                            }
+                        )
+                    }
                 }
             }
             items(messages) { m ->

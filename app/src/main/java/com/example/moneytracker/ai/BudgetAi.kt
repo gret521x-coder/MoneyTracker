@@ -58,6 +58,16 @@ fun clearApiKey(context: Context) {
     SecurePrefs.removeMigrated(context, AI_PREFS_ENC, AI_PREFS, KEY_API)
 }
 
+/** Auto-save drafts (v2.94): straight to ledger, no forms. Plain pref — not a secret. */
+private const val KEY_AUTOSAVE = "autosave_drafts"
+
+fun isAutoSave(context: Context): Boolean =
+    context.getSharedPreferences(AI_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTOSAVE, false)
+
+fun setAutoSave(context: Context, on: Boolean) {
+    context.getSharedPreferences(AI_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTOSAVE, on).apply()
+}
+
 fun getModel(context: Context): String {
     val prefs = context.getSharedPreferences(AI_PREFS, Context.MODE_PRIVATE)
     val saved = prefs.getString(KEY_MODEL, DEFAULT_MODEL)?.trim()?.ifBlank { DEFAULT_MODEL }

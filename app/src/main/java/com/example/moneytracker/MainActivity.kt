@@ -84,15 +84,16 @@ class MainActivity : ComponentActivity() {
     // System share-sheet (v2.84): stash shared text/image for AI Buddy.
     @Suppress("DEPRECATION") // getParcelableExtra(String) works on all API levels.
     private fun handleShareIntent(intent: Intent?) {
-        // M4 (v2.92): multi-photo share takes the first image — Buddy parses one.
+        // Multi-photo batch (v2.94): every shared photo gets parsed, up to 5.
         if (intent != null && intent.action == Intent.ACTION_SEND_MULTIPLE) {
-            val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-            val first = streams?.firstOrNull()
-            if (first == null) return
-            if ((streams?.size ?: 0) > 1) {
-                Toast.makeText(this, "Taking the first photo 📷", Toast.LENGTH_SHORT).show()
-            }
-            SharedInbox.offer(null, first.toString())
+            val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty().take(5)
+            if (streams.isEmpty()) return
+            Toast.makeText(
+                this,
+                if (streams.size == 1) "1 photo 📷" else "${streams.size} photos 📷",
+                Toast.LENGTH_SHORT
+            ).show()
+            SharedInbox.offerMultiple(null, streams.map { it.toString() })
             return
         }
         if (intent == null || intent.action != Intent.ACTION_SEND) return
