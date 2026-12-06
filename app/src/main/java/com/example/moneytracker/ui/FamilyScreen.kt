@@ -518,7 +518,16 @@ fun FamilyScreen(session: SessionViewModel) {
                         focusUid = uid
                         focusSeq++
                     },
-                    onRename = { renameName = it }
+                    onRename = { renameName = it },
+                    sharing = sharing,
+                    onSaver = {
+                        // Cloud flag decides the direction; the service
+                        // no-ops both ways through flag lag, so a wrong
+                        // guess here is harmless.
+                        val asleep = me?.uid?.let { locations[it]?.saver } == true
+                        if (asleep) LocationShareService.wakeNow(context)
+                        else LocationShareService.sleepNow(context)
+                    }
                 )
                 1 -> HistoryPanel(
                     memberUids = memberUids,
@@ -832,7 +841,9 @@ private fun MembersList(
     onWake: (String, String) -> Unit,
     onBuzz: (String, String) -> Unit,
     onFocus: (String) -> Unit,
-    onRename: (String) -> Unit
+    onRename: (String) -> Unit,
+    sharing: Boolean,
+    onSaver: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -892,17 +903,7 @@ private fun MembersList(
                     canRename = uid == myUid,
                     onRename = { onRename(displayName) },
                     showSaver = uid == myUid && sharing,
-                    onSaver = {
-                        // Cloud flag decides the direction; the service
-                        // no-ops both ways through flag lag, so a wrong
-                        // guess here is harmless.
-                        val asleep = myUid?.let { locations[it]?.saver } == true
-                        if (asleep) {
-                            LocationShareService.wakeNow(context)
-                        } else {
-                            LocationShareService.sleepNow(context)
-                        }
-                    }
+                    onSaver = onSaver
                 )
             }
         }
