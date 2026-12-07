@@ -1258,10 +1258,7 @@ private fun Dashboard(
                 QuickActions(
                     onAdd = onAdd,
                     onTransfer = onTransfer,
-                    onBills = onViewBills,
-                    onHistory = onViewAll,
-                    onBudget = onSetBudget,
-                    onPots = onEditSavings
+                    onBills = onViewBills
                 )
             }
         }
@@ -1813,28 +1810,18 @@ private fun CreditHeroCard(
 private fun QuickActions(
     onAdd: () -> Unit,
     onTransfer: (Int) -> Unit,
-    onBills: () -> Unit,
-    onHistory: () -> Unit,
-    onBudget: () -> Unit,
-    onPots: () -> Unit
+    onBills: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ActionTile("\u2795", "Add", Modifier.weight(1f), onAdd)
-                ActionTile("\uD83D\uDD04", "Transfer", Modifier.weight(1f)) { onTransfer(0) }
-                ActionTile("\uD83E\uDDFE", "Bills", Modifier.weight(1f), onBills)
-                ActionTile("\uD83C\uDFAF", "Budget", Modifier.weight(1f), onBudget)
-            }
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ActionTile("\uD83C\uDFE6", "Take", Modifier.weight(1f)) { onTransfer(2) }
-                ActionTile("\uD83D\uDCB3", "Repay", Modifier.weight(1f)) { onTransfer(3) }
-                ActionTile("\uD83D\uDCBE", "Pots", Modifier.weight(1f), onPots)
-                ActionTile("\uD83D\uDCDC", "History", Modifier.weight(1f), onHistory)
-            }
+            ActionTile("\u2795", "Add", Modifier.weight(1f), onAdd)
+            ActionTile("\uD83D\uDD04", "Transfer", Modifier.weight(1f)) { onTransfer(0) }
+            ActionTile("\uD83E\uDDFE", "Bills", Modifier.weight(1f), onBills)
+            ActionTile("\uD83C\uDFE6", "Take", Modifier.weight(1f)) { onTransfer(2) }
         }
     }
 }
