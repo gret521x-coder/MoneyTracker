@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -424,10 +425,13 @@ fun MoneyTrackerApp(
                     }
                     Box {
                         IconButton(onClick = { themeMenuExpanded = true }) {
-                            // Maya glow-up (v2.97): sun in white mode, moon in dark.
+                            // Maya glow-up (v2.97): sun in white, moon in dark. v2.99: heart in pink.
                             Icon(
-                                if (themeMode == ThemeMode.LIGHT) Icons.Filled.LightMode
-                                else Icons.Filled.DarkMode,
+                                when (themeMode) {
+                                    ThemeMode.LIGHT -> Icons.Filled.LightMode
+                                    ThemeMode.PINK -> Icons.Filled.Favorite
+                                    else -> Icons.Filled.DarkMode
+                                },
                                 contentDescription = "Theme"
                             )
                         }
@@ -435,7 +439,7 @@ fun MoneyTrackerApp(
                             expanded = themeMenuExpanded,
                             onDismissRequest = { themeMenuExpanded = false }
                         ) {
-                            // Maya glow-up (v2.97): exactly two looks.
+                            // Maya glow-up (v2.97): two looks. v2.99: pink joins the party.
                             DropdownMenuItem(
                                 text = { Text("White") },
                                 leadingIcon = {
@@ -455,6 +459,17 @@ fun MoneyTrackerApp(
                                 },
                                 onClick = {
                                     onThemeModeChange(ThemeMode.DARK)
+                                    themeMenuExpanded = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Pink") },
+                                leadingIcon = {
+                                    if (themeMode == ThemeMode.PINK) Icon(Icons.Filled.Check, contentDescription = null)
+                                    else Icon(Icons.Filled.Favorite, contentDescription = null)
+                                },
+                                onClick = {
+                                    onThemeModeChange(ThemeMode.PINK)
                                     themeMenuExpanded = false
                                 }
                             )

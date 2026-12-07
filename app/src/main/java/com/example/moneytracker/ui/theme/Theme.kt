@@ -14,11 +14,12 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 
 /**
- * Maya-style glow-up (v2.97): exactly two looks — White and Dark AMOLED —
- * one vivid-green palette. No theme gallery: every screen shares the same
- * suit, so the app finally looks designed instead of assembled.
+ * Maya-style glow-up (v2.97): White and Dark AMOLED in vivid green.
+ * v2.99 adds PINK — hot pink on true-black AMOLED. Three looks, one suit
+ * per look: every screen shares the active palette, so the app still looks
+ * designed instead of assembled.
  */
-enum class ThemeMode { LIGHT, DARK }
+enum class ThemeMode { LIGHT, DARK, PINK }
 
 private const val PREFS = "moneytracker_theme"
 private const val KEY_MODE = "theme_mode"
@@ -30,7 +31,11 @@ private const val KEY_MODE = "theme_mode"
 fun loadThemeMode(context: Context): ThemeMode {
     val name = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .getString(KEY_MODE, ThemeMode.DARK.name)
-    return if (name == ThemeMode.LIGHT.name) ThemeMode.LIGHT else ThemeMode.DARK
+    return when (name) {
+        ThemeMode.LIGHT.name -> ThemeMode.LIGHT
+        ThemeMode.PINK.name -> ThemeMode.PINK
+        else -> ThemeMode.DARK
+    }
 }
 
 fun saveThemeMode(context: Context, mode: ThemeMode) {
@@ -81,6 +86,31 @@ private fun darkScheme() = darkColorScheme(
     error = Color(0xFFFF6B6B)
 )
 
+// Pink party (v2.99): same true-black AMOLED canvas as Dark, but the
+// green suit is swapped for hot pink. Error stays red — semantic colors
+// never bend for fashion.
+private fun pinkScheme() = darkColorScheme(
+    primary = Color(0xFFFF5CA8),
+    onPrimary = Color(0xFF3B0020),
+    primaryContainer = Color(0xFF4A0E2E),
+    onPrimaryContainer = Color(0xFFFFB1D4),
+    secondary = Color(0xFFF49AC1),
+    secondaryContainer = Color(0xFF3D1226),
+    tertiary = Color(0xFFFF7EB6),
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceBright = Color(0xFF2A2A2A),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0E0E0E),
+    surfaceContainer = Color(0xFF121212),
+    surfaceContainerHigh = Color(0xFF1A1A1A),
+    surfaceContainerHighest = Color(0xFF222222),
+    surfaceVariant = Color(0xFF1A1A1A),
+    onSurfaceVariant = Color(0xFFB8A3AE),
+    error = Color(0xFFFF6B6B)
+)
+
 // Maya geometry: everything round, buttons pill. Cards pick these up
 // automatically; dialogs and sheets follow.
 private val MayaShapes = Shapes(
@@ -104,7 +134,11 @@ fun MoneyTrackerTheme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = if (mode == ThemeMode.DARK) darkScheme() else lightScheme(),
+        colorScheme = when (mode) {
+            ThemeMode.LIGHT -> lightScheme()
+            ThemeMode.PINK -> pinkScheme()
+            else -> darkScheme()
+        },
         shapes = MayaShapes,
         content = content
     )
