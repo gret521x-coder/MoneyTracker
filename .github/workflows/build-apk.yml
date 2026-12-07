@@ -64,7 +64,6 @@ jobs:
         run: |
           grep -aE "error:|e: .*\.kt|FAILED|What went wrong|Execution failed|Caused by" build-output.log | head -60 > build-errors.txt || true
           test -s build-errors.txt || echo "(no error lines captured)" > build-errors.txt
-          head -12 build-errors.txt | sed -e 's/%/%25/g' -e 's/^/::error::/' || true
 
       # Errors ship as a run artifact (auto-expires) — never committed,
       # so the bot stops pushing scratch files into the repo mid-merge.
