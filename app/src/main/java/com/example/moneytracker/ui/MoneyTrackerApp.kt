@@ -1402,6 +1402,40 @@ private fun Dashboard(
     }
 }
 
+/** In-card account switcher (v2.97.3): non-focused accounts as tap rows. */
+@Composable
+private fun FocusMiniRow(label: String, amountText: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            amountText,
+            style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimary
+        )
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimary
+        )
+    }
+}
+
 /** Maya segmented pills (v2.97.1): one green pill on a soft track. */
 @Composable
 private fun MayaPills(
