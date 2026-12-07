@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -394,9 +395,20 @@ fun MoneyTrackerApp(
             TopAppBar(
                 title = {
                     Column {
-                        Text(when (selectedTab) { 0 -> "Family" 1 -> "Money" else -> "AI Buddy" }, fontWeight = FontWeight.Bold)
                         Text(
-                            "Money and family, in focus",
+                            when (selectedTab) {
+                                0 -> "Family"
+                                1 -> when (LocalTime.now().hour) {
+                                    in 5..11 -> "Good morning!"
+                                    in 12..17 -> "Good afternoon!"
+                                    else -> "Good evening!"
+                                }
+                                else -> "AI Buddy"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            if (selectedTab == 1) "Take control of your tomorrow" else "Money and family, in focus",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -512,7 +524,7 @@ fun MoneyTrackerApp(
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = "Money") },
+                    icon = { Icon(Icons.Filled.PieChart, contentDescription = "Money") },
                     label = { Text("Money") }
                 )
                 NavigationBarItem(
@@ -958,17 +970,6 @@ private fun MoneySection(
 ) {
     var moneySubTab by remember { mutableIntStateOf(0) } // 0 Overview, 1 Transactions, 2 Bills
     Column(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = moneySubTab,
-            transitionSpec = { (fadeIn(tween(250)) togetherWith fadeOut(tween(250))).using(SizeTransform(clip = false)) },
-            label = "greetTab"
-        ) { tab ->
-            if (tab == 0) {
-                GreetingHeader(
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 4.dp)
-                )
-            }
-        }
         MayaPills(
             options = listOf("Overview", "Transactions", "Bills"),
             selected = moneySubTab,
@@ -1398,110 +1399,6 @@ private fun Dashboard(
                 }
             }
         }
-    }
-}
-
-/** Greeting header (v2.97.3): sits above the section pills on Overview. */
-@Composable
-private fun GreetingHeader(modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
-            val hour = LocalTime.now().hour
-            val greet = when (hour) {
-                in 5..11 -> "Good morning!"
-                in 12..17 -> "Good afternoon!"
-                else -> "Good evening!"
-            }
-            val mine = FamilySync.ownerName().substringBefore(" ").ifBlank { "there" }
-            // Same photo decode as the top bar (v2.82): Dashboard is a
-            // separate composable, so it reads the synced map itself.
-            val dashPhotos by FamilySync.photos.collectAsState()
-            val myPhotoBmp = remember(dashPhotos) {
-                runCatching {
-                    val uid = FamilySync.myUid() ?: return@runCatching null
-                    val b64 = dashPhotos[uid] ?: return@runCatching null
-                    val bytes = Base64.decode(b64, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }.getOrNull()
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        greet,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Take control of your tomorrow",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                // Photo-first greeting avatar (v2.82): the letter K shows
-                // only until a gallery photo is set in the account dialog.
-                if (myPhotoBmp != null) {
-                    Image(
-                        myPhotoBmp.asImageBitmap(),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                    )
-                } else {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(
-                                MaterialTheme.colorScheme.primaryContainer,
-                                CircleShape
-                            )
-                    ) {
-                        Text(
-                            mine.trim().firstOrNull()?.uppercase() ?: "•",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-            }
-    }
-}
-
-/** In-card account switcher (v2.97.3): non-focused accounts as tap rows. */
-@Composable
-private fun FocusMiniRow(label: String, amountText: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            amountText,
-            style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimary
-        )
-        Spacer(Modifier.width(4.dp))
-        Icon(
-            Icons.Filled.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimary
-        )
     }
 }
 
