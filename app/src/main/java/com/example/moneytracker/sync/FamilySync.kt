@@ -18,6 +18,9 @@ import com.example.moneytracker.data.BudgetEntity
 import com.example.moneytracker.data.MoneyDatabase
 import com.example.moneytracker.data.MoneyDao
 import com.example.moneytracker.data.TransactionEntity
+import com.example.moneytracker.money.PaySchedule
+import com.example.moneytracker.money.PaySettings
+import com.example.moneytracker.money.cachePaydaySnapshot
 import com.example.moneytracker.tracking.ActivityReceiver
 import com.example.moneytracker.tracking.LocationShareService
 import com.google.firebase.auth.ktx.auth
@@ -249,6 +252,8 @@ object FamilySync {
 
     private val _photos = MutableStateFlow<Map<String, String>>(emptyMap())
     val photos: StateFlow<Map<String, String>> = _photos.asStateFlow()
+    private val _paydays = MutableStateFlow<Map<String, PaySettings>>(emptyMap())
+    val paydays: StateFlow<Map<String, PaySettings>> = _paydays.asStateFlow()
 
     private val _activeSos = MutableStateFlow<SosAlert?>(null)
     val activeSos: StateFlow<SosAlert?> = _activeSos.asStateFlow()
@@ -302,6 +307,7 @@ object FamilySync {
     private var locationsListener: ListenerRegistration? = null
     private var placesListener: ListenerRegistration? = null
     private var photosListener: ListenerRegistration? = null
+    private var paydaysListener: ListenerRegistration? = null
     private var arrivalsListener: ListenerRegistration? = null
     private var drivesListener: ListenerRegistration? = null
     private var sosListener: ListenerRegistration? = null
@@ -395,6 +401,7 @@ object FamilySync {
     private fun placesCol() = familyDoc().collection("places")
 
     private fun photosCol() = familyDoc().collection("memberPhotos")
+    private fun paydaysCol() = familyDoc().collection("paydays")
 
     private fun arrivalsCol() = familyDoc().collection("arrivals")
     private fun crashReportsCol() = familyDoc().collection("crashReports")
@@ -1205,6 +1212,34 @@ object FamilySync {
         }.getOrDefault(false)
     }
 
+    /** Syncs my payday so family can see it (optimistic local echo included). */
+    suspend fun setPayday(st: PaySettings): Boolean {
+        val uid = currentUid() ?: return false
+        _paydays.value = _paydays.value + (uid to st)
+        runCatching { cachePaydaySnapshot(prefs(), _paydays.value, _memberNames.value) }
+        if (!ready()) return false
+        return runCatching {
+            paydaysCol().document(uid).set(
+                mapOf(
+                    "schedule" to st.schedule.name,
+                    "day" to st.day,
+                    "anchor" to st.anchorEpochDay,
+                    "updatedAt" to System.currentTimeMillis()
+                )
+            ).await()
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Removes my synced payday (local clear also calls this). */
+    suspend fun clearPayday(): Boolean {
+        val uid = currentUid() ?: return false
+        _paydays.value = _paydays.value - uid
+        runCatching { cachePaydaySnapshot(prefs(), _paydays.value, _memberNames.value) }
+        if (!ready()) return false
+        return runCatching { paydaysCol().document(uid).delete().await(); true }.getOrDefault(false)
+    }
+
     /** Sets the savings pot. Never touches balance — the two are independent. */
     suspend fun setSavings(amountCentavos: Long): Boolean {
         val amt = amountCentavos.coerceAtLeast(0L)
@@ -1927,6 +1962,7 @@ object FamilySync {
         locationsListener?.remove()
         placesListener?.remove()
         photosListener?.remove()
+        paydaysListener?.remove()
         arrivalsListener?.remove()
         drivesListener?.remove()
         sosListener?.remove()
@@ -2067,6 +2103,21 @@ object FamilySync {
                 val b64 = d.data?.get("photo") as? String
                 if (b64.isNullOrEmpty()) null else d.id to b64
             }.toMap()
+        }
+        paydaysListener = paydaysCol().addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            val map = snap.documents.mapNotNull { d ->
+                val data = d.data ?: return@mapNotNull null
+                val sched = runCatching { PaySchedule.valueOf(data["schedule"] as? String ?: "") }.getOrNull()
+                    ?: return@mapNotNull null
+                d.id to PaySettings(
+                    schedule = sched,
+                    day = (data["day"] as? Number)?.toInt()?.coerceIn(1, 28) ?: 15,
+                    anchorEpochDay = (data["anchor"] as? Number)?.toLong() ?: 0L
+                )
+            }.toMap()
+            _paydays.value = map
+            runCatching { cachePaydaySnapshot(prefs(), map, _memberNames.value) }
         }
         arrivalsListener = arrivalsCol().orderBy("at", Query.Direction.DESCENDING).limit(100)
             .addSnapshotListener { snap, _ ->
@@ -2393,6 +2444,7 @@ object FamilySync {
         locationsListener?.remove()
         placesListener?.remove()
         photosListener?.remove()
+        paydaysListener?.remove()
         arrivalsListener?.remove()
         drivesListener?.remove()
         sosListener?.remove()
@@ -2412,6 +2464,7 @@ object FamilySync {
         locationsListener = null
         placesListener = null
         photosListener = null
+        paydaysListener = null
         arrivalsListener = null
         drivesListener = null
         sosListener = null

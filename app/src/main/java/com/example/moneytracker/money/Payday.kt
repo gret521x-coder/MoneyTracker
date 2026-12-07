@@ -3,6 +3,7 @@
 package com.example.moneytracker.money
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.example.moneytracker.data.TransactionEntity
 import com.example.moneytracker.ui.TYPE_EXPENSE
 import java.time.LocalDate
@@ -156,4 +157,35 @@ fun spentSinceCutoff(all: List<TransactionEntity>, last: LocalDate): Long {
     val from = last.toEpochDay()
     return all.filter { it.type == TYPE_EXPENSE && it.epochDay >= from }
         .sumOf { it.amountCentavos }
+}
+
+/** One member's payday for the family list. */
+data class FamilyPayday(val name: String, val settings: PaySettings)
+
+private const val KEY_PD_UIDS = "pd_uids"
+private const val KEY_PD_PREFIX = "pd_"
+
+/** Write-through cache so the payday alarm works without Firestore. */
+fun cachePaydaySnapshot(prefs: SharedPreferences, map: Map<String, PaySettings>, names: Map<String, String>) {
+    val e = prefs.edit()
+    val old = prefs.getStringSet(KEY_PD_UIDS, emptySet()) ?: emptySet()
+    (old - map.keys).forEach { e.remove(KEY_PD_PREFIX + it) }
+    e.putStringSet(KEY_PD_UIDS, map.keys)
+    map.forEach { (uid, st) ->
+        val nm = (names[uid] ?: "").replace(",", " ").trim()
+        e.putString(KEY_PD_PREFIX + uid, "${st.schedule.name},${st.day},${st.anchorEpochDay},$nm")
+    }
+    e.apply()
+}
+
+data class CachedPayday(val uid: String, val settings: PaySettings, val name: String)
+
+fun readPaydayCache(prefs: SharedPreferences): List<CachedPayday> {
+    val uids = prefs.getStringSet(KEY_PD_UIDS, emptySet()) ?: emptySet()
+    return uids.mapNotNull { uid ->
+        val parts = (prefs.getString(KEY_PD_PREFIX + uid, null) ?: return@mapNotNull null).split(",", limit = 4)
+        if (parts.size < 4) return@mapNotNull null
+        val sched = runCatching { PaySchedule.valueOf(parts[0]) }.getOrNull() ?: return@mapNotNull null
+        CachedPayday(uid, PaySettings(sched, parts[1].toIntOrNull()?.coerceIn(1, 28) ?: 15, parts[2].toLongOrNull() ?: 0L), parts[3])
+    }
 }

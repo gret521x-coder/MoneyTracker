@@ -17,5 +17,7 @@ class FamilyApp : Application() {
         // ANR watchdog: freezes throw nothing, so watch the main looper
         // and dump its stack when it stalls (feeds the same inbox).
         AnrWatchdog.start(this)
+        runCatching { com.example.moneytracker.tracking.schedulePaydayCheck(this) }
+        runCatching { com.example.moneytracker.tracking.checkPaydays(this) }
     }
 }
