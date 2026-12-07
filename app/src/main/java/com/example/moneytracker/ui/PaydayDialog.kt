@@ -5,6 +5,8 @@ package com.example.moneytracker.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -22,7 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.moneytracker.money.PaySchedule
 import com.example.moneytracker.money.PaySettings
+import com.example.moneytracker.money.FamilyPayday
 import com.example.moneytracker.money.formatPayday
+import com.example.moneytracker.money.nextPayday
 import java.time.LocalDate
 
 private fun chipLabel(s: PaySchedule): String = when (s) {
@@ -36,6 +40,7 @@ private fun chipLabel(s: PaySchedule): String = when (s) {
 @Composable
 fun PaydayDialog(
     current: PaySettings?,
+    family: List<FamilyPayday> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (PaySettings) -> Unit,
     onClear: () -> Unit
@@ -76,6 +81,29 @@ fun PaydayDialog(
                         kept?.let {
                             "Anchor kept: ${formatPayday(LocalDate.ofEpochDay(it.anchorEpochDay))} — every 2 weeks from then."
                         } ?: "Uses today as the anchor — every 2 weeks from now.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            if (family.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Family paydays",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val today = LocalDate.now()
+                family.sortedBy { nextPayday(it.settings, today).toEpochDay() }.forEach { f ->
+                    val n = nextPayday(f.settings, today)
+                    val d = (n.toEpochDay() - today.toEpochDay()).toInt()
+                    val sched = f.settings.schedule.label +
+                        if (f.settings.schedule == PaySchedule.MONTHLY) " (day ${f.settings.day})" else ""
+                    Text(
+                        "\u2022 ${f.name} — $sched · ${formatPayday(n)}" + when (d) {
+                            0 -> " (today!)"
+                            1 -> " (tomorrow!)"
+                            else -> " (${d}d)"
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
                 }

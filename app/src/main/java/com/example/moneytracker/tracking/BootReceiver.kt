@@ -23,6 +23,7 @@ class BootReceiver : BroadcastReceiver() {
         runCatching {
             FamilySync.init(app)
             FamilySync.resumeSharingIfEnabled(app)
+            runCatching { schedulePaydayCheck(app) }
         }
     }
 }

@@ -77,6 +77,10 @@
             android:stopWithTask="false" />
 
         <receiver
+            android:name=".tracking.PaydayCheckReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".tracking.ActivityReceiver"
             android:exported="false" />
 

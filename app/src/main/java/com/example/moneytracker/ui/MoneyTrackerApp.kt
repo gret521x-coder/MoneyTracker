@@ -167,6 +167,8 @@ import java.util.Locale
 import androidx.compose.ui.text.TextStyle
 import kotlin.math.roundToLong
 import androidx.compose.ui.semantics.Role
+import com.example.moneytracker.money.FamilyPayday
+import com.example.moneytracker.tracking.schedulePaydayCheck
 
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
@@ -716,17 +718,29 @@ fun MoneyTrackerApp(
         )
     }
 
+    val paydayMap by FamilySync.paydays.collectAsState()
+    val paydayNames by FamilySync.memberNames.collectAsState()
     if (showPaydayDialog) {
         PaydayDialog(
             current = paydaySettings,
+            family = paydayMap.map { (uid, st) ->
+                FamilyPayday(
+                    name = (paydayNames[uid] ?: "").ifBlank { "Member" } +
+                        if (uid == FamilySync.myUid()) " (you)" else "",
+                    settings = st
+                )
+            },
             onDismiss = { showPaydayDialog = false },
             onSave = {
                 savePaySettings(context, it)
+                scope.launch { FamilySync.setPayday(it) }
+                runCatching { schedulePaydayCheck(context) }
                 paydayTick++
                 showPaydayDialog = false
             },
             onClear = {
                 clearPaySettings(context)
+                scope.launch { FamilySync.clearPayday() }
                 paydayTick++
                 showPaydayDialog = false
             }
@@ -990,7 +1004,6 @@ private fun MoneySection(
                     payday = payday,
                     onSetPayday = onSetPayday,
                     onViewAll = { moneySubTab = 1 },
-                    onViewBills = { moneySubTab = 2 },
                     onAdd = onAdd,
                     savings = savings,
                     onEditSavings = onEditSavings,
@@ -1022,7 +1035,6 @@ private fun Dashboard(
     payday: PaydayStatus?,
     onSetPayday: () -> Unit,
     onViewAll: () -> Unit,
-    onViewBills: () -> Unit,
     onAdd: () -> Unit,
     savings: Long,
     onEditSavings: () -> Unit,
@@ -1259,7 +1271,7 @@ private fun Dashboard(
                 QuickActions(
                     onAdd = onAdd,
                     onTransfer = onTransfer,
-                    onBills = onViewBills
+                    onPayday = onSetPayday
                 )
             }
         }
@@ -1741,7 +1753,7 @@ private fun CreditHeroCard(
 private fun QuickActions(
     onAdd: () -> Unit,
     onTransfer: (Int) -> Unit,
-    onBills: () -> Unit
+    onPayday: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1751,8 +1763,7 @@ private fun QuickActions(
         ) {
             ActionTile("\u2795", "Add", Modifier.weight(1f), onAdd)
             ActionTile("\uD83D\uDD04", "Transfer", Modifier.weight(1f)) { onTransfer(0) }
-            ActionTile("\uD83E\uDDFE", "Bills", Modifier.weight(1f), onBills)
-            ActionTile("\uD83C\uDFE6", "Take", Modifier.weight(1f)) { onTransfer(2) }
+            ActionTile("\uD83D\uDCB5", "Payday", Modifier.weight(1f), onPayday)
         }
     }
 }
