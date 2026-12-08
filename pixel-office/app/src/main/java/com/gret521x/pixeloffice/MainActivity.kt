@@ -10,16 +10,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,15 +47,21 @@ import kotlin.math.sin
 
 private val Night = Color(0xFF111925)
 private val Mint = Color(0xFF75E0B3)
-private data class AgentLine(val name: String, val message: String, val color: Color)
+private data class AgentLine(
+    val name: String,
+    val message: String,
+    val color: Color,
+    val bubbleX: Float,
+    val bubbleY: Float
+)
 
 private val Dialogue = listOf(
-    AgentLine("Mia", "Stand-up in five!", Color(0xFF72D8AA)),
-    AgentLine("Dex", "Build is pushed!", Color(0xFFE7A263)),
-    AgentLine("Pip", "Coffee break?", Color(0xFF83B7F4)),
-    AgentLine("Mia", "Nice work, team!", Color(0xFF72D8AA)),
-    AgentLine("Dex", "Checking the build...", Color(0xFFE7A263)),
-    AgentLine("Pip", "Let's ship it!", Color(0xFF83B7F4))
+    AgentLine("Mia", "Dex, review this!", Color(0xFF72D8AA), 108f, 58f),
+    AgentLine("Dex", "Looks good, Mia!", Color(0xFFE7A263), 108f, 58f),
+    AgentLine("Pip", "Nova, got the report?", Color(0xFF83B7F4), 254f, 109f),
+    AgentLine("Nova", "Sending it now!", Color(0xFFDA93D4), 254f, 109f),
+    AgentLine("Sol", "Pip, coffee break?", Color(0xFFF0C46A), 168f, 127f),
+    AgentLine("Pip", "You read my mind!", Color(0xFF83B7F4), 168f, 127f)
 )
 
 class MainActivity : ComponentActivity() {
@@ -100,7 +102,7 @@ private fun PixelOfficeApp() {
                         Text("A tiny world of busy brains", color = Color(0xFF9EADBD), fontSize = 12.sp)
                     }
                     Surface(color = Color(0xFF1B3B34), shape = RoundedCornerShape(50)) {
-                        Text("●  3 ONLINE", modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp), color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        Text("●  5 ONLINE", modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp), color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     }
                 }
 
@@ -113,9 +115,11 @@ private fun PixelOfficeApp() {
 
                 // Compact agent roster makes each animated character feel like a teammate.
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                    AgentChip("MIA", "CODING", Color(0xFF72D8AA), Modifier.weight(1f))
-                    AgentChip("DEX", "BUILDING", Color(0xFFE7A263), Modifier.weight(1f))
-                    AgentChip("PIP", "WALKING", Color(0xFF83B7F4), Modifier.weight(1f))
+                    AgentChip("MIA", "CODE", Color(0xFF72D8AA), Modifier.weight(1f))
+                    AgentChip("DEX", "BUILD", Color(0xFFE7A263), Modifier.weight(1f))
+                    AgentChip("PIP", "WALK", Color(0xFF83B7F4), Modifier.weight(1f))
+                    AgentChip("NOVA", "RESEARCH", Color(0xFFDA93D4), Modifier.weight(1f))
+                    AgentChip("SOL", "NOTES", Color(0xFFF0C46A), Modifier.weight(1f))
                 }
 
                 Surface(color = Color(0xFF1A2634), shape = RoundedCornerShape(18.dp)) {
@@ -150,16 +154,13 @@ private fun PixelOfficeApp() {
 
 @Composable
 private fun AgentChip(name: String, activity: String, color: Color, modifier: Modifier = Modifier) {
-    Surface(color = Color(0xFF1A2634), shape = RoundedCornerShape(11.dp), modifier = modifier) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Surface(color = color, shape = RoundedCornerShape(3.dp), modifier = Modifier.size(8.dp)) {}
-            Text(name, color = Color(0xFFD8E0E9), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-            Spacer(Modifier.weight(1f))
-            Text(activity, color = Color(0xFF8294A8), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+    Surface(color = Color(0xFF1A2634), shape = RoundedCornerShape(10.dp), modifier = modifier) {
+        Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(color = color, shape = RoundedCornerShape(3.dp), modifier = Modifier.size(7.dp)) {}
+                Text(name, color = Color(0xFFD8E0E9), fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            }
+            Text(activity, color = Color(0xFF8294A8), fontSize = 7.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -171,19 +172,25 @@ private fun OfficeScene(cycle: Float, conversation: Int, bubbleStep: Int, modifi
         val sy = size.height / 200f
         scale(sx, sy, pivot = Offset.Zero) {
             drawOffice()
-            // Desk agents alternate a pixel-step typing loop and a tiny breathing bob.
+            val activeLine = Dialogue[(bubbleStep + conversation) % Dialogue.size]
+            // Desk duo types in alternating little two-frame loops; the active speaker gestures.
             val typing = if (sin(cycle * Math.PI * 4).toFloat() > 0f) 1f else 0f
-            drawAgent(72f, 111f - typing, hair = Color(0xFF75482E), shirt = Color(0xFF56B58C), walk = 0f, work = cycle)
-            drawAgent(142f, 111f + (1f - typing), hair = Color(0xFF282A35), shirt = Color(0xFFDF8B50), walk = 0f, work = cycle + .25f)
+            drawAgent(72f, 111f - typing, hair = Color(0xFF9E493D), shirt = Color(0xFF56B58C), walk = 0f, work = cycle, talking = activeLine.name == "Mia")
+            drawAgent(142f, 111f + (1f - typing), hair = Color(0xFF282A35), shirt = Color(0xFF273F68), walk = 0f, work = cycle + .25f, glasses = true, talking = activeLine.name == "Dex")
 
-            // Pip walks a continuous route along the meeting-room / lounge threshold.
+            // Pip makes a full, smooth patrol through the office and lounge.
             val route = (cycle * 2f) % 2f
-            val pipX = if (route < 1f) 169f + route * 51f else 220f - (route - 1f) * 51f
-            drawAgent(pipX, 163f, hair = Color(0xFFE2C47A), shirt = Color(0xFF78A9ED), walk = cycle)
+            val pipX = if (route < 1f) 169f + route * 119f else 288f - (route - 1f) * 119f
+            drawAgent(pipX, 163f, hair = Color(0xFFE2C47A), shirt = Color(0xFF78A9ED), walk = cycle, work = cycle, talking = activeLine.name == "Pip")
 
-            // The active team speaker appears above the lounge as a pixel chat bubble.
-            val line = Dialogue[(bubbleStep + conversation) % Dialogue.size]
-            drawBubble(233f, 103f, "${line.name}: ${line.message}")
+            // Two more teammates keep their own idle / note-taking loops.
+            val novaX = 282f + sin(cycle * Math.PI * 2).toFloat() * 3f
+            drawAgent(novaX, 163f, hair = Color(0xFF6D3D32), shirt = Color(0xFF478A78), walk = .2f + cycle, work = cycle, glasses = true, coat = true, talking = activeLine.name == "Nova")
+            val solX = 155f + sin(cycle * Math.PI * 2 + 1).toFloat() * 2f
+            drawAgent(solX, 179f, hair = Color(0xFF56362C), shirt = Color(0xFFD7A653), walk = 0f, work = cycle + .5f, ponytail = true, talking = activeLine.name == "Sol")
+
+            // Dialogue bubble follows the current pair: desks, lounge, or doorway.
+            drawBubble(activeLine.bubbleX, activeLine.bubbleY, "${activeLine.name}: ${activeLine.message}")
         }
     }
 }
@@ -247,21 +254,50 @@ private fun DrawScope.chair(x: Float, y: Float) {
     box(x, y, 10f, 5f, Color(0xFF5AA576)); box(x + 1f, y + 5f, 8f, 2f, Color(0xFF496052)); box(x + 3f, y + 7f, 2f, 3f, Color(0xFF855A49))
 }
 
-private fun DrawScope.drawAgent(x: Float, feetY: Float, hair: Color, shirt: Color, walk: Float, work: Float = 0f) {
+private fun DrawScope.drawAgent(
+    x: Float,
+    feetY: Float,
+    hair: Color,
+    shirt: Color,
+    walk: Float,
+    work: Float = 0f,
+    glasses: Boolean = false,
+    coat: Boolean = false,
+    ponytail: Boolean = false,
+    talking: Boolean = false
+) {
     val stride = if (walk == 0f) 0f else if (sin(walk * Math.PI * 4).toFloat() > 0) 2f else -2f
     val tap = if (walk == 0f && sin(work * Math.PI * 6).toFloat() > 0f) 2f else 0f
+    val gesture = talking && sin(work * Math.PI * 2).toFloat() > 0f
     box(x - 6f, feetY - 2f, 12f, 2f, Color(0x55302D35))
     // legs/feet
     box(x - 4f, feetY - 8f, 3f, 6f + stride, Color(0xFF273243)); box(x + 1f, feetY - 8f, 3f, 6f - stride, Color(0xFF273243))
     box(x - 5f, feetY - 2f + stride, 4f, 2f, Color(0xFFE0D8CE)); box(x + 1f, feetY - 2f - stride, 4f, 2f, Color(0xFFE0D8CE))
-    // torso and arms
-    box(x - 5f, feetY - 15f, 10f, 8f, shirt)
-    box(x - 7f, feetY - 14f + tap, 2f, 6f - tap, shirt); box(x + 5f, feetY - 14f + (2f - tap), 2f, 6f - (2f - tap), shirt)
+    // torso, sleeves and agent-specific outfit details
+    val sleeve = if (coat) Color(0xFFE8EEF0) else shirt
+    if (coat) {
+        box(x - 5f, feetY - 15f, 3f, 8f, sleeve)
+        box(x + 2f, feetY - 15f, 3f, 8f, sleeve)
+        box(x - 2f, feetY - 15f, 4f, 6f, shirt)
+        box(x - 1f, feetY - 14f, 1f, 3f, Color(0xFFF9FBFC))
+        box(x + 1f, feetY - 14f, 1f, 3f, Color(0xFFF9FBFC))
+    } else {
+        box(x - 5f, feetY - 15f, 10f, 8f, shirt)
+    }
+    box(x - 7f, feetY - 14f + tap, 2f, 6f - tap, sleeve); box(x + 5f, feetY - 14f + (2f - tap), 2f, 6f - (2f - tap), sleeve)
     box(x - 7f, feetY - 8f + tap, 2f, 2f, Color(0xFFFFD1AC)); box(x + 5f, feetY - 8f + (2f - tap), 2f, 2f, Color(0xFFFFD1AC))
+    if (gesture) box(x + 6f, feetY - 18f, 3f, 3f, Color(0xFFFFD1AC))
     // face, hair and eyes
     box(x - 4f, feetY - 22f, 8f, 7f, Color(0xFFFFD1AC))
     box(x - 5f, feetY - 23f, 10f, 4f, hair); box(x - 5f, feetY - 21f, 2f, 4f, hair); box(x + 3f, feetY - 21f, 2f, 3f, hair)
+    if (ponytail) { box(x + 4f, feetY - 20f, 3f, 7f, hair); box(x + 5f, feetY - 14f, 2f, 3f, hair) }
     box(x - 2f, feetY - 19f, 1f, 1f, Color(0xFF292431)); box(x + 2f, feetY - 19f, 1f, 1f, Color(0xFF292431))
+    box(x - 1f, feetY - 17f, 2f, if (gesture) 2f else 1f, Color(0xFF8E4D48))
+    if (glasses) {
+        box(x - 4f, feetY - 20f, 3f, 1f, Color(0xFF253040)); box(x - 4f, feetY - 19f, 1f, 2f, Color(0xFF253040))
+        box(x + 1f, feetY - 20f, 3f, 1f, Color(0xFF253040)); box(x + 3f, feetY - 19f, 1f, 2f, Color(0xFF253040))
+        box(x - 1f, feetY - 20f, 2f, 1f, Color(0xFF253040))
+    }
 }
 
 private fun DrawScope.drawBubble(x: Float, y: Float, text: String) {
