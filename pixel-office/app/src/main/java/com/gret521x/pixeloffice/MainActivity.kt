@@ -51,9 +51,15 @@ import kotlin.math.sin
 
 private val Night = Color(0xFF111925)
 private val Mint = Color(0xFF75E0B3)
+private data class AgentLine(val name: String, val message: String, val color: Color)
+
 private val Dialogue = listOf(
-    "Mia: stand-up in 5!", "Dex: pushed the build ✨", "Pip: coffee break? ☕",
-    "Mia: nice work, team!", "Dex: checking it now...", "Pip: let's ship it!"
+    AgentLine("Mia", "Stand-up in five!", Color(0xFF72D8AA)),
+    AgentLine("Dex", "Build is pushed!", Color(0xFFE7A263)),
+    AgentLine("Pip", "Coffee break?", Color(0xFF83B7F4)),
+    AgentLine("Mia", "Nice work, team!", Color(0xFF72D8AA)),
+    AgentLine("Dex", "Checking the build...", Color(0xFFE7A263)),
+    AgentLine("Pip", "Let's ship it!", Color(0xFF83B7F4))
 )
 
 class MainActivity : ComponentActivity() {
@@ -70,49 +76,90 @@ private fun PixelOfficeApp() {
     val cycle by motion.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Restart),
-        label = "walk cycle"
+        animationSpec = infiniteRepeatable(tween(5200), RepeatMode.Restart),
+        label = "agent walk and work loop"
     )
     val bubble by motion.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(18000), RepeatMode.Restart),
-        label = "chat cycle"
+        animationSpec = infiniteRepeatable(tween(24000), RepeatMode.Restart),
+        label = "agent conversation"
     )
+    val lineIndex = (bubble * Dialogue.size).toInt().coerceIn(0, Dialogue.lastIndex)
+    val line = Dialogue[(lineIndex + conversation) % Dialogue.size]
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Mint, background = Night, surface = Color(0xFF1A2634))) {
         Surface(modifier = Modifier.fillMaxSize(), color = Night) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("PIXEL OFFICE", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
-                        Text("DAY 01  •  TEAM FLOOR", color = Mint, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        Text("PIXEL OFFICE", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+                        Text("A tiny world of busy brains", color = Color(0xFF9EADBD), fontSize = 12.sp)
                     }
-                    Text("● LIVE", color = Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Surface(color = Color(0xFF1B3B34), shape = RoundedCornerShape(50)) {
+                        Text("●  3 ONLINE", modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp), color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    }
                 }
 
                 OfficeScene(
                     cycle = cycle,
                     conversation = conversation,
-                    bubbleStep = (bubble * Dialogue.size).toInt().coerceIn(0, Dialogue.lastIndex),
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 16.dp)
+                    bubbleStep = lineIndex,
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)
                 )
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("3 agents  ·  2 chatting", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Mia and Dex are planning the next build", color = Color(0xFF9EADBD), fontSize = 11.sp)
-                    }
-                    Button(
-                        onClick = { conversation++ },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF10231D))
-                    ) { Text("Talk  💬", fontWeight = FontWeight.Bold) }
+                // Compact agent roster makes each animated character feel like a teammate.
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                    AgentChip("MIA", "CODING", Color(0xFF72D8AA), Modifier.weight(1f))
+                    AgentChip("DEX", "BUILDING", Color(0xFFE7A263), Modifier.weight(1f))
+                    AgentChip("PIP", "WALKING", Color(0xFF83B7F4), Modifier.weight(1f))
                 }
+
+                Surface(color = Color(0xFF1A2634), shape = RoundedCornerShape(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(color = line.color, shape = RoundedCornerShape(8.dp), modifier = Modifier.size(9.dp)) {}
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(line.name.uppercase() + "  ·  TEAM CHAT", color = line.color, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text(line.message, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Button(
+                            onClick = { conversation++ },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF10231D))
+                        ) { Text("Next  ›", fontWeight = FontWeight.Bold) }
+                    }
+                }
+                Text(
+                    "SCRIPTED CHAT  ·  AI API NOT CONNECTED YET",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(0xFF728398),
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun AgentChip(name: String, activity: String, color: Color, modifier: Modifier = Modifier) {
+    Surface(color = Color(0xFF1A2634), shape = RoundedCornerShape(11.dp), modifier = modifier) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(color = color, shape = RoundedCornerShape(3.dp), modifier = Modifier.size(8.dp)) {}
+            Text(name, color = Color(0xFFD8E0E9), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Spacer(Modifier.weight(1f))
+            Text(activity, color = Color(0xFF8294A8), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -124,20 +171,19 @@ private fun OfficeScene(cycle: Float, conversation: Int, bubbleStep: Int, modifi
         val sy = size.height / 200f
         scale(sx, sy, pivot = Offset.Zero) {
             drawOffice()
-            // Desk workers: tiny alternating arm/head motion to sell the work loop.
-            val workBob = if (cycle < .5f) 0f else 1f
-            drawAgent(72f, 111f - workBob, hair = Color(0xFF75482E), shirt = Color(0xFF56B58C), walk = 0f)
-            drawAgent(142f, 111f + workBob, hair = Color(0xFF282A35), shirt = Color(0xFFDF8B50), walk = 0f)
+            // Desk agents alternate a pixel-step typing loop and a tiny breathing bob.
+            val typing = if (sin(cycle * Math.PI * 4).toFloat() > 0f) 1f else 0f
+            drawAgent(72f, 111f - typing, hair = Color(0xFF75482E), shirt = Color(0xFF56B58C), walk = 0f, work = cycle)
+            drawAgent(142f, 111f + (1f - typing), hair = Color(0xFF282A35), shirt = Color(0xFFDF8B50), walk = 0f, work = cycle + .25f)
 
-            // Pip strolls between the office and lounge, with a crisp two-step walk cycle.
+            // Pip walks a continuous route along the meeting-room / lounge threshold.
             val route = (cycle * 2f) % 2f
-            val pipX = if (route < 1f) 171f + route * 49f else 220f - (route - 1f) * 49f
-            val pipY = if (pipX > 190f) 130f else 157f
-            drawAgent(pipX, pipY, hair = Color(0xFFE2C47A), shirt = Color(0xFF78A9ED), walk = cycle)
+            val pipX = if (route < 1f) 169f + route * 51f else 220f - (route - 1f) * 51f
+            drawAgent(pipX, 163f, hair = Color(0xFFE2C47A), shirt = Color(0xFF78A9ED), walk = cycle)
 
-            // The conversational pair gets a rotating, lightweight in-world chat bubble.
-            val say = Dialogue[(bubbleStep + conversation) % Dialogue.size]
-            drawBubble(233f, 103f, say)
+            // The active team speaker appears above the lounge as a pixel chat bubble.
+            val line = Dialogue[(bubbleStep + conversation) % Dialogue.size]
+            drawBubble(233f, 103f, "${line.name}: ${line.message}")
         }
     }
 }
@@ -201,16 +247,17 @@ private fun DrawScope.chair(x: Float, y: Float) {
     box(x, y, 10f, 5f, Color(0xFF5AA576)); box(x + 1f, y + 5f, 8f, 2f, Color(0xFF496052)); box(x + 3f, y + 7f, 2f, 3f, Color(0xFF855A49))
 }
 
-private fun DrawScope.drawAgent(x: Float, feetY: Float, hair: Color, shirt: Color, walk: Float) {
+private fun DrawScope.drawAgent(x: Float, feetY: Float, hair: Color, shirt: Color, walk: Float, work: Float = 0f) {
     val stride = if (walk == 0f) 0f else if (sin(walk * Math.PI * 4).toFloat() > 0) 2f else -2f
+    val tap = if (walk == 0f && sin(work * Math.PI * 6).toFloat() > 0f) 2f else 0f
     box(x - 6f, feetY - 2f, 12f, 2f, Color(0x55302D35))
     // legs/feet
     box(x - 4f, feetY - 8f, 3f, 6f + stride, Color(0xFF273243)); box(x + 1f, feetY - 8f, 3f, 6f - stride, Color(0xFF273243))
     box(x - 5f, feetY - 2f + stride, 4f, 2f, Color(0xFFE0D8CE)); box(x + 1f, feetY - 2f - stride, 4f, 2f, Color(0xFFE0D8CE))
     // torso and arms
     box(x - 5f, feetY - 15f, 10f, 8f, shirt)
-    box(x - 7f, feetY - 14f, 2f, 6f, shirt); box(x + 5f, feetY - 14f, 2f, 6f, shirt)
-    box(x - 7f, feetY - 8f, 2f, 2f, Color(0xFFFFD1AC)); box(x + 5f, feetY - 8f, 2f, 2f, Color(0xFFFFD1AC))
+    box(x - 7f, feetY - 14f + tap, 2f, 6f - tap, shirt); box(x + 5f, feetY - 14f + (2f - tap), 2f, 6f - (2f - tap), shirt)
+    box(x - 7f, feetY - 8f + tap, 2f, 2f, Color(0xFFFFD1AC)); box(x + 5f, feetY - 8f + (2f - tap), 2f, 2f, Color(0xFFFFD1AC))
     // face, hair and eyes
     box(x - 4f, feetY - 22f, 8f, 7f, Color(0xFFFFD1AC))
     box(x - 5f, feetY - 23f, 10f, 4f, hair); box(x - 5f, feetY - 21f, 2f, 4f, hair); box(x + 3f, feetY - 21f, 2f, 3f, hair)

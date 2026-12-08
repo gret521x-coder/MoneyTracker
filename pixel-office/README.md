@@ -5,9 +5,10 @@ A separate Android app prototype inside this repository. MoneyTracker's Gradle p
 ## Current animation prototype
 
 - Original, top-down pixel-art office scene drawn from blocky shapes.
-- Two desk agents have a subtle work loop; Pip walks between the office and lounge with a two-step cycle.
-- In-world speech bubbles rotate through a small scripted team conversation. **These are demo lines, not connected to a real AI model yet.**
-- Tap **Talk** to advance the conversation.
+- Two desk agents have alternating typing/idle motion; Pip walks a continuous route between rooms with a two-step stride.
+- Added an online roster, activity labels, in-world speech bubbles, and a compact team-chat panel.
+- Conversation lines are still scripted demo text. **No AI API or key is included or connected yet.**
+- Tap **Next** to advance the demo conversation; the chat area is the UI to connect to your AI service later.
 
 ## Build the debug APK
 
